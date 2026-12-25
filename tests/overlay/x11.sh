@@ -24,8 +24,8 @@ run() {
   "$SF" on 2>"$WORK/on.log" || { fail "snowfall on: $(cat "$WORK/on.log")"; return; }
   ok "snowfall on started the daemon"
   [[ $(status_field surface) == x11 ]] && ok "surface: x11" || fail "surface is not x11: $("$SF" status --json)"
-  SOURCE=$(status_field windowSource)
-  note "window source: $SOURCE"
+  SOURCE=$(source_name)
+  [[ $SOURCE == x11 ]] && ok "window source: x11" || fail "window source is $SOURCE, not x11: $(field 'd["windowSourceLog"]')"
   if xwininfo -root -tree | grep -q '"snowfall-overlay"'; then ok "overlay window has WM_CLASS snowfall-overlay"; else fail "no snowfall-overlay window"; fi
   OV=$(xwininfo -root -tree | grep '"snowfall-overlay"' | head -1 | awk '{print $1}')
   [[ -n $OV ]] && xprop -id "$OV" _SNOWFALL_OVERLAY | grep -q '= 1' && ok "_SNOWFALL_OVERLAY set" || fail "_SNOWFALL_OVERLAY missing"
@@ -41,16 +41,12 @@ run() {
   N=$(bright "$WORK/x11-snow.png" 0 0 620 700)
   check "${N:-0} > 40" && ok "flakes visible on screen ($N bright px left of the window)" || fail "no flakes in the screenshot ($N)"
 
-  if [[ $SOURCE != none ]]; then
-    V=$(field 'sum(w["volume"] for w in d["windows"] if w["caption"]=="target")')
-    check "${V:-0} > 0" && ok "drift on the window (volume $V)" || fail "no drift on the window: $(stats)"
-    for i in $(seq 24); do xdotool windowmove "$WIN" $((640 + (i % 2) * 110)) 240; sleep 0.03; done
-    sleep 1.5
-    V2=$(field 'sum(w["volume"] for w in d["windows"] if w["caption"]=="target")')
-    check "${V2:-0} < ${V:-0} * 0.5" && ok "shaking removed snow ($V -> $V2)" || fail "shake left too much snow ($V -> $V2)"
-  else
-    note "window source \"none\": window drift and shake checks skipped"
-  fi
+  V=$(field 'sum(w["volume"] for w in d["windows"] if w["caption"]=="target")')
+  check "${V:-0} > 0" && ok "drift on the window (volume $V)" || fail "no drift on the window: $(stats)"
+  for i in $(seq 24); do xdotool windowmove "$WIN" $((640 + (i % 2) * 110)) 240; sleep 0.03; done
+  sleep 1.5
+  V2=$(field 'sum(w["volume"] for w in d["windows"] if w["caption"]=="target")')
+  check "${V2:-0} < ${V:-0} * 0.5" && ok "shaking removed snow ($V -> $V2)" || fail "shake left too much snow ($V -> $V2)"
 
   # A click on the window goes through the snow overlay above it.
   eval "$(xdotool getwindowgeometry --shell "$WIN")"

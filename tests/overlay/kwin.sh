@@ -32,11 +32,15 @@ python3 "$OVERLAY_HERE/../nested/screenshot.py" "$WORK/before.png" >/dev/null 2>
 SNOWFALL_ENGINE=overlay "$SF" on 2>"$WORK/on.log" || { fail "snowfall on: $(cat "$WORK/on.log")"; finish; }
 ok "snowfall on started the daemon"
 [[ $(status_field surface) == layershell ]] && ok "surface: layershell" || fail "surface: $("$SF" status --json)"
-note "window source: $(status_field windowSource)"
+SOURCE=$(source_name)
+[[ $SOURCE == kwin ]] && ok "window source: kwin" || fail "window source is $SOURCE, not kwin: $(field 'd["windowSourceLog"]')"
+python3 "$OVERLAY_HERE/../nested/testwindow.py" target 560 360 >"$WORK/window.log" 2>&1 &
 sleep 14
 stats > "$WORK/stats.json"
 G=$(field 'd["groundVolume"]')
 check "${G:-0} > 0" && ok "ground snow grows (volume $G)" || fail "no ground snow: $(stats)"
+V=$(field 'sum(w["volume"] for w in d["windows"] if w["caption"]=="target")')
+check "${V:-0} > 0" && ok "drift on the window (volume $V)" || fail "no drift on the window: $(stats)"
 # The surface as KWin sees it: a window of our app covering the whole output.
 id=$(qdbus6 org.kde.KWin /Scripting org.kde.kwin.Scripting.loadScript "$OVERLAY_HERE/kwin-windows.js" "sfwin$RANDOM")
 qdbus6 org.kde.KWin "/Scripting/Script$id" org.kde.kwin.Script.run >/dev/null 2>&1

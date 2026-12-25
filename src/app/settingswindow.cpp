@@ -6,7 +6,9 @@
 #include "settingsfile.h"
 #ifndef Q_OS_WIN
 #include "autostart.h"
+#include "gnomesource.h"
 #include "userinstall.h"
+#include <QStandardPaths>
 #endif
 
 #include <QApplication>
@@ -198,6 +200,20 @@ SettingsWindow::SettingsWindow(QWidget *parent)
     bl->addWidget(m_bannerButton);
     m_banner->hide();
     col->addWidget(m_banner);
+#ifndef Q_OS_WIN
+    m_gnomeBanner = new QFrame;
+    m_gnomeBanner->setObjectName(QStringLiteral("gnomeBanner"));
+    m_gnomeBanner->setFrameShape(QFrame::StyledPanel);
+    auto *gl = new QHBoxLayout(m_gnomeBanner);
+    m_gnomeText = new QLabel;
+    m_gnomeText->setWordWrap(true);
+    m_gnomeButton = new QPushButton(I18n::tr("Install the extension"));
+    connect(m_gnomeButton, &QPushButton::clicked, this, &SettingsWindow::installGnomeExtension);
+    gl->addWidget(m_gnomeText, 1);
+    gl->addWidget(m_gnomeButton);
+    m_gnomeBanner->hide();
+    col->addWidget(m_gnomeBanner);
+#endif
 
     auto *scroll = new QScrollArea;
     scroll->setWidgetResizable(true);
@@ -581,6 +597,20 @@ void SettingsWindow::refreshState()
     } else {
         m_engine->setText(I18n::tr("Drawn by Snowfall over the windows"));
     }
+    // GNOME tells no program where the windows are; Snowfall's small Shell extension does. Offered until it works.
+    const bool gnome = qEnvironmentVariable("XDG_CURRENT_DESKTOP").contains(QLatin1String("GNOME"), Qt::CaseInsensitive);
+    const bool sourceKnown = !engine.windowSource.isEmpty() && engine.windowSource != QLatin1String("detecting");
+    if (engine.engine == QLatin1String("overlay") && gnome && sourceKnown && engine.windowSource != QLatin1String("gnome")) {
+        const QString dataHome = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
+        const bool installed = QFile::exists(dataHome + QStringLiteral("/gnome-shell/extensions/%1/metadata.json")
+                                                 .arg(QString::fromLatin1(Linux::GnomeExtensionUuid)));
+        m_gnomeText->setText(installed ? I18n::tr("The GNOME Shell extension is installed. Log out and back in once — then snow piles up on windows too.")
+                                       : I18n::tr("Snow lies only on the ground: GNOME does not tell other programs where windows are. A small GNOME Shell extension from Snowfall does."));
+        m_gnomeButton->setVisible(!installed);
+        m_gnomeBanner->show();
+    } else {
+        m_gnomeBanner->hide();
+    }
 #endif
 
 #ifdef Q_OS_WIN
@@ -611,6 +641,19 @@ void SettingsWindow::toggleEffect()
     if (!m_control.setEnabled(want)) {
         QMessageBox::warning(this, windowTitle(), m_control.lastError());
     }
+    refreshState();
+}
+
+void SettingsWindow::installGnomeExtension()
+{
+#ifndef Q_OS_WIN
+    QString error;
+    if (!Linux::installGnomeExtensionForUser(&error)) {
+        QMessageBox::warning(this, windowTitle(), error);
+    } else {
+        QMessageBox::information(this, windowTitle(), I18n::tr("Done. Log out and back in once — then snow piles up on windows too."));
+    }
+#endif
     refreshState();
 }
 

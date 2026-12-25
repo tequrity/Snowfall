@@ -1,9 +1,10 @@
 // The Linux overlay snow engine (desktops without the Snowfall KWin effect): one transparent, click-through overlay
 // per screen (layer shell or X11), the window layout from a WindowSource, the shared Simulation, OpenGL drawing.
 //
-// Threading: everything — the window source, the simulation, the surfaces — lives on the thread that calls start()
-// (the GUI thread of `snowfall daemon`). Frames are paced by a timer at the screen's refresh rate and by Qt's
-// frame callbacks (requestUpdate); nothing busy-waits.
+// Threading: the simulation and the surfaces live on the thread that calls start() (the GUI thread of
+// `snowfall daemon`). The window source is found, started, run and destroyed on its own thread with an event loop
+// (its start() may block for seconds); the engine only reads its thread-safe snapshot() once per frame. Frames are
+// paced by a timer at the screen's refresh rate and by Qt's frame callbacks (requestUpdate); nothing busy-waits.
 #pragma once
 
 #include "settings.h"

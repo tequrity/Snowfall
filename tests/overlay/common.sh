@@ -55,6 +55,17 @@ print(n)
 PY
 }
 
+# The window source is found on its own thread right after the start: wait for its name.
+source_name() {
+  local s
+  for _ in $(seq 50); do
+    s=$(status_field windowSource)
+    [[ -n $s && $s != detecting ]] && { echo "$s"; return; }
+    sleep 0.2
+  done
+  echo "${s:-?}"
+}
+
 finish() {
   "$SF" quit >/dev/null 2>&1
   sleep 0.5

@@ -1,7 +1,8 @@
 # Architecture
 
-Two systems, one program: the physics, the settings window, the CLI and the drift shader are shared. On Linux KWin
-draws the snow (an effect); on Windows Snowfall draws it itself in click-through overlay windows.
+Two systems, one program: the physics, the settings window, the CLI and the drift shader are shared. On KDE Plasma
+KWin draws the snow (an effect); on Windows and on every other Linux desktop Snowfall draws it itself in click-through
+overlay windows (the overlay engine, see docs/dev/overlay-engine.md).
 
 ```
 src/core/     pure logic, no KWin / OpenGL / Win32 — unit tested
@@ -24,11 +25,25 @@ src/effect/   loader.cpp → snowfall.so (what KWin loads; opens the newest libs
 src/app/      `snowfall` binary: CLI + Qt Widgets settings window, shared by both systems
   snowbackend     SnowBackend: what the window and CLI need (on/off, restart, reconfigure, shake, clear, stats)
   effectcontrol   Linux SnowBackend: KWin over D-Bus
-  controlchannel  Windows: ControlServer in the tray process, ChannelBackend for the CLI (QLocalSocket, one JSON line
-                  per request, channel `snowfall-<user>`)
+  enginechoice    Linux: KWin effect (Plasma, effect installed and loadable) or overlay engine; SNOWFALL_ENGINE forces
+  controlchannel  ControlServer in the tray process / `snowfall daemon`, ChannelBackend for the CLI (QLocalSocket, one
+                  JSON line per request; channel `snowfall-<user>` on Windows, $XDG_RUNTIME_DIR/snowfall-<display> on Linux)
+  trayapp         the process that draws the snow itself (Windows tray app, Linux `snowfall daemon`): engine, ❄ tray
+                  icon when the desktop has a tray, settings window, control channel, update check
+  autostart       HKCU Run (Windows) / ~/.config/autostart/org.tequrity.snowfall.desktop (Linux overlay)
   settingsfile    which settings file: snowfallrc / %APPDATA%\Snowfall\snowfall.ini / data\snowfall.ini (portable)
   language        English / Ukrainian: loads translations/snowfall_uk.qm and Qt's qtbase_uk.qm (both built in)
   userinstall     AppImage install into the home folder (Linux)
+src/linux/    the Linux overlay engine (static library snowfalllinux), see docs/dev/overlay-engine.md
+  desktopmodel    DesktopSnapshot (from a window source) → DesktopWorld: catchers, ground on the bottom panel, fullscreen
+  surface         one click-through overlay per screen: layer shell "overlay" layer (Wayland) or ARGB override-redirect
+                  window (X11/XWayland); chooseOverlayPlatform() picks the Qt platform before Qt starts
+  glrenderer      OpenGL / GLES (QOpenGLFunctions): flakes, drifts with the shared shader body (snowshader.h)
+  engine          GUI thread: frame timer + requestUpdate, window source on its own thread, stats
+src/linux/sources/  where the windows are on Linux desktops without the KWin effect (static library snowfallsources,
+              see docs/dev/window-sources.md): kwin (KWin script over D-Bus), sway/i3 IPC, Hyprland IPC, gnome (the
+              companion Shell extension in gnome-extension/), x11 (EWMH via xcb), none (screens only);
+              detectWindowSource() picks one from the session environment
 src/windows/  the Windows engine (static library snowfallwin) and the tray app
   desktopmodel    DesktopSnapshot (windows top→bottom, monitors) → DesktopWorld for the Simulation: which windows collect
                   snow, ground = top of the taskbar (rcWork), fullscreen detection, DPI scaling of the settings
@@ -38,7 +53,6 @@ src/windows/  the Windows engine (static library snowfallwin) and the tray app
   engine          render thread: one topmost, click-through, layered overlay per monitor (DXGI composition swapchain +
                   DirectComposition, premultiplied alpha), paced by DwmFlush; window drifts are clipped to the visible
                   parts of each top edge, because an overlay is above every window
-  trayapp         QSystemTrayIcon ❄, menu, autostart (HKCU Run), one instance, serves the control channel
 translations/ snowfall_uk.ts (Qt Linguist); `./snowfall.sh translations` refreshes it
 plasmoid/     Linux panel button (QML), runs `snowfall toggle|status --json|shake|clear`; language from `status --json`
 packaging/windows/  Inno Setup script, icons, version resource, build.ps1 / provision.ps1 (run in the Windows VM)

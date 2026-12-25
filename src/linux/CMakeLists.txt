@@ -28,12 +28,8 @@ if(SNOWFALL_WAYLAND_CLIENT_FOUND)
     target_compile_definitions(snowfalllinux PRIVATE SNOWFALL_HAVE_WAYLAND_CLIENT)
 endif()
 
-# Window sources: the real ones when src/linux/sources exists, else a stand-in that only knows the screens.
-if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/sources/CMakeLists.txt)
-    if(NOT TARGET snowfallsources)
-        add_subdirectory(sources)
-    endif()
-    target_link_libraries(snowfalllinux PUBLIC snowfallsources)
-else()
-    target_sources(snowfalllinux PRIVATE nullsource.cpp)
+# Window sources (src/linux/sources, static library snowfallsources): where the windows are on each desktop.
+if(NOT TARGET snowfallsources)
+    add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/sources ${CMAKE_BINARY_DIR}/src/linux/sources)
 endif()
+target_link_libraries(snowfalllinux PUBLIC snowfallsources)

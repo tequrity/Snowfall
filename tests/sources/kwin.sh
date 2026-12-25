@@ -1,0 +1,48 @@
+# A private, headless KWin (kwin_wayland --virtual) on its own D-Bus: the KWin script is loaded through that bus,
+# two foot windows; asserts geometry, stacking, focus, minimizing and that the script is unloaded again.
+. tests/sources/lib.sh
+if [ -z "${SNOWFALL_IN_DBUS:-}" ]; then
+    SNOWFALL_IN_DBUS=1 exec dbus-run-session -- sh "$0" "$@"
+fi
+export XDG_RUNTIME_DIR=$(mktemp -d) XDG_CONFIG_HOME=$(mktemp -d) QT_QPA_PLATFORM=offscreen
+chmod 700 "$XDG_RUNTIME_DIR"
+# kwin_wayland carries file capabilities (cap_sys_nice), which a container refuses to exec: a plain copy has none.
+cp "$(command -v kwin_wayland)" "$XDG_RUNTIME_DIR/kwin_wayland"
+KWIN_COMPOSE=Q "$XDG_RUNTIME_DIR/kwin_wayland" --virtual --no-lockscreen --no-global-shortcuts --width 1280 --height 800 \
+    --socket wayland-snow >"$XDG_RUNTIME_DIR/kwin.log" 2>&1 &
+kwin=$!
+wait_for 20 sh -c 'qdbus6 org.kde.KWin /Scripting >/dev/null 2>&1 || dbus-send --session --print-reply --dest=org.kde.KWin /KWin org.freedesktop.DBus.Peer.Ping' \
+    || { fail "kwin_wayland did not start"; tail -20 "$XDG_RUNTIME_DIR/kwin.log"; finish; }
+kwin_version=$("$XDG_RUNTIME_DIR/kwin_wayland" --version 2>/dev/null)
+ok "started $kwin_version"
+WAYLAND_DISPLAY=wayland-snow foot --app-id one --title one sleep 600 >/dev/null 2>&1 &
+sleep 1
+WAYLAND_DISPLAY=wayland-snow foot --app-id two --title two sleep 600 >/dev/null 2>&1 &
+sleep 1.5
+out=$XDG_RUNTIME_DIR/out.json
+# Minimize "one" from the KWin side with a one-off script (the windows have no keyboard here).
+cat > "$XDG_RUNTIME_DIR/minimize.js" <<'JS'
+var list = workspace.windowList();
+for (var i = 0; i < list.length; ++i) { if (list[i].caption === "one") { list[i].minimized = true; } }
+JS
+minimize="dbus-send --session --print-reply --dest=org.kde.KWin /Scripting org.kde.kwin.Scripting.loadScript string:$XDG_RUNTIME_DIR/minimize.js string:test-minimize >/dev/null && dbus-send --session --print-reply --dest=org.kde.KWin /Scripting org.kde.kwin.Scripting.start >/dev/null"
+SNOWFALL_WINDOW_SOURCE=kwin XDG_CURRENT_DESKTOP=KDE "$DUMP" --wait 500 --then "$minimize" --wait-after 700 \
+    > "$out" 2>"$XDG_RUNTIME_DIR/dump.log"
+cat "$XDG_RUNTIME_DIR/dump.log"
+check "kwin source chosen and valid" "d['source'] == 'kwin' and d['valid'] and d['knowsWindows']" "$out"
+check "one virtual screen 1280x800, work area = screen (no panel)" \
+    "len(d['screens']) == 1 and [d['screens'][0][k] for k in 'wh'] == [1280, 800] and [d['screens'][0]['available'][k] for k in 'wh'] == [1280, 800]" "$out"
+check "both foot windows reported as normal windows" "win(d,'one') and win(d,'two') and win(d,'one')['normal'] and win(d,'two')['normal']" "$out"
+check "the later window is on top and active" "order(d,'one','two') and win(d,'two')['active'] and not win(d,'one')['active']" "$out"
+check "frames have a size and lie on the screen" \
+    "all(w['w'] > 100 and w['h'] > 100 and 0 <= w['x'] < 1280 and 0 <= w['y'] < 800 for w in d['windows'] if w['caption'] in ('one','two'))" "$out"
+check "on the current desktop, not minimized, not fullscreen" \
+    "all(w['onCurrentDesktop'] and not w['minimized'] and not w['fullscreen'] for w in d['windows'] if w['caption'] in ('one','two'))" "$out"
+check "minimizing (pushed by the script on change) is reported" "win(e,'one')['minimized'] and not win(e,'two')['minimized']" "$out"
+XDG_CURRENT_DESKTOP=KDE XDG_SESSION_TYPE=wayland WAYLAND_DISPLAY=wayland-snow "$DUMP" --wait 100 > "$XDG_RUNTIME_DIR/auto.json" 2>/dev/null
+check "detected without SNOWFALL_WINDOW_SOURCE (XDG_CURRENT_DESKTOP=KDE)" "d['source'] == 'kwin'" "$XDG_RUNTIME_DIR/auto.json"
+loaded=$(dbus-send --session --print-reply --dest=org.kde.KWin /Scripting org.kde.kwin.Scripting.isScriptLoaded string:snowfall-windows | awk '/boolean/{print $2}')
+[ "$loaded" = false ] && ok "script unloaded when the source is destroyed" || fail "script still loaded after exit ($loaded)"
+grep -i "snowfall\|kwin-windows\|ReferenceError\|TypeError" "$XDG_RUNTIME_DIR/kwin.log" | head -5
+kill $kwin 2>/dev/null
+finish

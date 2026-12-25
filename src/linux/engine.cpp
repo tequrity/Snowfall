@@ -15,7 +15,10 @@
 #include <QOffscreenSurface>
 #include <QOpenGLContext>
 #include <QScreen>
+#include <QThread>
 #include <QTimer>
+
+#include <mutex>
 
 #include <algorithm>
 #include <cmath>
@@ -59,6 +62,51 @@ bool openGlWorks(QString *error, bool *software)
     return ok;
 }
 
+// Finds and runs the window source on its own thread: start() may block for seconds (KWin script, GNOME Shell),
+// and sway/hyprland refreshes are synchronous socket calls. The sources' snapshot() is thread-safe.
+class SourceThread : public QThread
+{
+public:
+    ~SourceThread() override
+    {
+        quit();
+        wait();
+    }
+    std::shared_ptr<WindowSource> source() const
+    {
+        std::lock_guard lock(m_mutex);
+        return m_source;
+    }
+    QStringList log() const
+    {
+        std::lock_guard lock(m_mutex);
+        return m_log;
+    }
+
+protected:
+    void run() override
+    {
+        QStringList log;
+        std::shared_ptr<WindowSource> source(detectWindowSource(&log));
+        {
+            std::lock_guard lock(m_mutex);
+            m_source = source;
+            m_log = log;
+        }
+        exec();
+        {
+            std::lock_guard lock(m_mutex);
+            m_source.reset();
+        }
+        source.reset(); // destroyed on the thread that owns its sockets and timers
+    }
+
+private:
+    mutable std::mutex m_mutex;
+    std::shared_ptr<WindowSource> m_source;
+    QStringList m_log;
+};
+
 DesktopSnapshot screensOnly()
 {
     DesktopSnapshot s;
@@ -76,8 +124,8 @@ struct Engine::Impl {
     Settings settings;
     double scale = 1.0; // simulation pixels per logical pixel (X11 at 200 %: 2)
     std::unique_ptr<SurfacePolicy> policy;
-    std::unique_ptr<WindowSource> source;
-    QStringList log;
+    std::unique_ptr<SourceThread> sources;
+    std::shared_ptr<WindowSource> source; // null until the source thread has found one
     std::unique_ptr<Simulation> sim;
     WindowTracker tracker;
     std::vector<std::unique_ptr<OverlayWindow>> surfaces;
@@ -110,9 +158,14 @@ struct Engine::Impl {
     void frame()
     {
         const qint64 now = clock.elapsed();
-        DesktopSnapshot snap = source ? source->snapshot() : DesktopSnapshot{};
+        if (!source && sources) {
+            source = sources->source();
+        }
+        // "none" knows only the screens: take them from Qt in the overlay's own coordinates (X11 device pixels).
+        const bool knows = source && source->name() != QLatin1String("none");
+        DesktopSnapshot snap = knows ? source->snapshot() : DesktopSnapshot{};
         if (!snap.valid || snap.screens.empty()) {
-            snap = screensOnly(); // the source has not delivered its first picture yet
+            snap = screensOnly(); // no source yet, or no first picture yet
         } else {
             for (std::uint64_t id : tracker.update(snap)) {
                 sim->removeWindow(id); // closed: its snow falls down
@@ -238,7 +291,7 @@ struct Engine::Impl {
             {QStringLiteral("surface"), policy ? policy->name() : QString()},
             {QStringLiteral("windowSource"), source ? source->name() : QString()},
             {QStringLiteral("knowsWindows"), source && source->knowsWindows()},
-            {QStringLiteral("windowSourceLog"), QJsonArray::fromStringList(log)},
+            {QStringLiteral("windowSourceLog"), QJsonArray::fromStringList(sources ? sources->log() : QStringList())},
             {QStringLiteral("scale"), scale},
         };
         if (!problem.isEmpty()) {
@@ -301,8 +354,9 @@ bool Engine::start(const Settings &settings, QString *error)
         return false;
     }
     d->software = software;
-    d->log.clear();
-    d->source = detectWindowSource(&d->log);
+    d->source.reset();
+    d->sources = std::make_unique<SourceThread>();
+    d->sources->start();
     d->tracker = WindowTracker();
     d->captions.clear();
     const QScreen *primary = QGuiApplication::primaryScreen();
@@ -339,6 +393,7 @@ void Engine::stop()
     d->screenConnections.clear();
     d->surfaces.clear();
     d->source.reset();
+    d->sources.reset(); // stops the thread; the source is destroyed there
     d->policy.reset();
     d->sim.reset();
     d->world = {};
@@ -384,7 +439,11 @@ QString Engine::surfaceName() const
 
 QString Engine::windowSourceName() const
 {
-    return d->running && d->source ? d->source->name() : QString();
+    if (!d->running || !d->sources) {
+        return QString();
+    }
+    const auto source = d->sources->source();
+    return source ? source->name() : QStringLiteral("detecting");
 }
 
 } // namespace Snowfall::Linux

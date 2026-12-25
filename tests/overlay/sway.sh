@@ -10,6 +10,7 @@ cat > "$WORK/sway.conf" <<CFG
 xwayland disable
 output HEADLESS-1 resolution 1280x800 position 0 0 bg #203040 solid_color
 default_border normal
+for_window [title="^target$"] floating enable, resize set 560 360, move position 600 220
 CFG
 
 sway -c "$WORK/sway.conf" >"$WORK/sway.log" 2>&1 &
@@ -26,8 +27,8 @@ grim "$WORK/before.png" 2>/dev/null
 "$SF" on 2>"$WORK/on.log" || { fail "snowfall on: $(cat "$WORK/on.log")"; finish; }
 ok "snowfall on started the daemon"
 [[ $(status_field surface) == layershell ]] && ok "surface: layershell" || fail "surface is not layershell: $("$SF" status --json)"
-SOURCE=$(status_field windowSource)
-note "window source: $SOURCE"
+SOURCE=$(source_name)
+[[ $SOURCE == sway ]] && ok "window source: sway" || fail "window source is $SOURCE, not sway: $(field 'd["windowSourceLog"]')"
 foot --title target >/dev/null 2>&1 &
 sleep 12
 stats > "$WORK/stats-1.json"
@@ -38,14 +39,16 @@ check "${G1:-0} > 0 and ${G2:-0} > ${G1:-0}" && ok "ground snow grows ($G1 -> $G
 FPS=$(field 'd["fps"]')
 check "${FPS:-0} > 10" && ok "frames: ${FPS} fps" || fail "too few frames: ${FPS} fps"
 grim "$WORK/sway-snow.png" 2>/dev/null || fail "grim could not take a screenshot"
-# Left third of the screen: foot is tiled into the right part or covers everything; snow is drawn above it anyway.
-N=$(bright "$WORK/sway-snow.png" 0 0 1280 760)
-B=$(bright "$WORK/before.png" 0 0 1280 760)
+# Left of the floating window: only the background and the snow.
+N=$(bright "$WORK/sway-snow.png" 0 0 580 760)
+B=$(bright "$WORK/before.png" 0 0 580 760)
 check "${N:-0} > ${B:-0} + 40" && ok "the layer-shell surface shows flakes ($B -> $N bright px)" || fail "no flakes in the screenshot ($B -> $N)"
-if [[ $SOURCE != none ]]; then
-  V=$(field 'sum(w["volume"] for w in d["windows"])')
-  check "${V:-0} > 0" && ok "drift on the window (volume $V)" || note "no window drift (tiled window touching the top of the screen catches none)"
-fi
+V=$(field 'sum(w["volume"] for w in d["windows"] if w["caption"]=="target")')
+check "${V:-0} > 0" && ok "drift on the floating window (volume $V)" || fail "no drift on the window: $(stats)"
+for i in $(seq 24); do swaymsg "[title=\"^target\$\"] move position $((600 + (i % 2) * 110)) 220" >/dev/null; sleep 0.03; done
+sleep 1.5
+V2=$(field 'sum(w["volume"] for w in d["windows"] if w["caption"]=="target")')
+check "${V2:-0} < ${V:-0} * 0.5" && ok "shaking removed snow ($V -> $V2)" || fail "shake left too much snow ($V -> $V2)"
 # A second monitor at 200 % appears while snowing: a new surface on it, drawn at its own scale.
 swaymsg create_output >/dev/null 2>&1
 swaymsg output HEADLESS-2 resolution 1280x800 position 1280 0 scale 2 >/dev/null 2>&1
