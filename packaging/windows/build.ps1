@@ -1,17 +1,19 @@
 ﻿# Build Snowfall for Windows inside the VM (run by `./snowfall.sh build windows` after the sources are copied to
 # C:\snowfall\src). Produces C:\snowfall\out\Snowfall-<version>-windows-setup.exe and -windows-portable.zip.
-param([string]$QtVersion = '6.10.3', [switch]$SkipTests)
+# GitHub Actions (.github/workflows/windows.yml) passes its own folders: -Src <checkout> -Root <work dir> -Tools <dir>.
+param([string]$QtVersion = '6.10.3', [switch]$SkipTests, [string]$Root = 'C:\snowfall', [string]$Src = '',
+      [string]$Tools = 'C:\snowfall-tools')
 # 'Continue': PowerShell 5 turns any stderr line of a native tool (a harmless warning) into a fatal error.
 # Native tools are checked by their exit code (Native), cmdlets that must not fail use -ErrorAction Stop.
 $ErrorActionPreference = 'Continue'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
-$root = 'C:\snowfall'
-$src = "$root\src"
+$root = $Root
+$src = if ($Src) { $Src } else { "$root\src" }
 $build = "$root\build"
 $stage = "$root\stage\Snowfall"
 $out = "$root\out"
-$qt = "C:\snowfall-tools\Qt\$QtVersion\msvc2022_64"
-$iscc = 'C:\snowfall-tools\inno\ISCC.exe'
+$qt = "$Tools\Qt\$QtVersion\msvc2022_64"
+$iscc = "$Tools\inno\ISCC.exe"
 $version = (Get-Content "$src\VERSION" -Raw).Trim()
 
 function Step($text) { Write-Output "==> $text" }

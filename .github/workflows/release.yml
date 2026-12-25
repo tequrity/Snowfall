@@ -1,0 +1,81 @@
+# Release packages from a tag v* (or by hand): every Linux distribution package, the universal AppImage and the
+# Windows installer + portable zip, each installed and checked in a clean system, uploaded as workflow artifacts.
+# Publishing is done locally: ./snowfall.sh release-files ci  (downloads these artifacts, writes and signs
+# SHA256SUMS with the offline key), then gh release create. This workflow never creates a release.
+name: Release packages
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  NO_COLOR: '1'
+
+jobs:
+  linux:
+    name: ${{ matrix.distro }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        distro: [debian13, ubuntu26.04, ubuntu26.10, fedora45, fedora44, tumbleweed, arch]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build (builder container) and unit tests
+        run: ./snowfall.sh build distro ${{ matrix.distro }}
+      - name: Install, upgrade and remove in a clean system
+        run: ./snowfall.sh test packages ${{ matrix.distro }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-${{ matrix.distro }}
+          path: builds/*
+          if-no-files-found: error
+      - name: Build log
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: log-${{ matrix.distro }}
+          path: build/distros/*.log
+          retention-days: 7
+
+  appimage:
+    name: AppImage
+    needs: linux
+    # Needs only the Debian 13 package (its KWin effect goes inside); runs even if another distro failed.
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package-debian13
+          path: builds
+      - name: Build (Qt, KConfig, LayerShellQt bundled)
+        run: ./snowfall.sh build distro appimage
+      - name: Run in clean Ubuntu 24.04, Fedora, Arch, Debian 13
+        run: ./snowfall.sh test packages appimage
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-appimage
+          path: builds/*.AppImage
+          if-no-files-found: error
+      - name: Build log
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: log-appimage
+          path: build/distros/*.log
+          retention-days: 7
+
+  windows:
+    name: Windows
+    uses: ./.github/workflows/windows.yml
+    with:
+      retention-days: 90

@@ -1,0 +1,37 @@
+# Maintainer: tequrity <185070398+tequrity@users.noreply.github.com>
+# Snowfall for Arch Linux (also the AUR package). `./snowfall.sh release` sets pkgver; after the release is
+# published on GitHub, `updpkgsums` fills in the checksum before pushing to the AUR (docs/dev/packaging.md).
+# The KWin effect is built against the KWin installed at build time. Arch is rolling, so the package does not pin
+# KWin: after a KWin update the app uses its overlay engine until the package is rebuilt.
+pkgname=snowfall
+pkgver=1.4.1
+pkgrel=1
+pkgdesc='Snow on the desktop that piles up on windows (KWin effect on Plasma, an overlay elsewhere)'
+arch=('x86_64')
+url='https://github.com/tequrity/Snowfall'
+license=('MIT')
+depends=('qt6-base' 'kconfig' 'layer-shell-qt' 'libxcb' 'hicolor-icon-theme')
+makedepends=('cmake' 'ninja' 'extra-cmake-modules' 'kwin' 'kcoreaddons' 'qt6-tools' 'qt6-translations'
+             'qt6-wayland' 'wayland-protocols' 'libx11' 'xcb-util-wm')
+checkdepends=('dbus')
+optdepends=('kwin: the KWin effect, preferred on KDE Plasma'
+            'plasma-workspace: the Snowfall panel button')
+source=("$pkgname-$pkgver.tar.gz::https://github.com/tequrity/Snowfall/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+  cmake -S "Snowfall-$pkgver" -B build -G Ninja \
+    -DCMAKE_BUILD_TYPE=None \
+    -DCMAKE_INSTALL_PREFIX=/usr \
+    -DSNOWFALL_BUILD_EFFECT="${SNOWFALL_EFFECT:-ON}"
+  cmake --build build
+}
+
+check() {
+  ctest --test-dir build --output-on-failure
+}
+
+package() {
+  DESTDIR="$pkgdir" cmake --install build
+  install -Dm644 "Snowfall-$pkgver/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

@@ -3,8 +3,9 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")" && pwd)
-BUILD="$ROOT/build"
-OUT="$ROOT/builds"
+# Overridable so the same script builds inside the package containers (packaging/ci/, `build distros`).
+BUILD="${SNOWFALL_BUILD_DIR:-$ROOT/build}"
+OUT="${SNOWFALL_OUT_DIR:-$ROOT/builds}"
 VERSION=$(tr -d '[:space:]' < "$ROOT/VERSION")
 CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/snowfall-build"
 # Pinned AppImage runtime (https://github.com/AppImage/type2-runtime/releases/tag/20251108)
@@ -23,82 +24,114 @@ WIN_DOWNLOADS=(
 
 say() { printf '\033[1;34m==>\033[0m %s\n' "$*" >&2; }
 die() { printf '\033[1;31mПомилка:\033[0m %s\n' "$*" >&2; exit 1; }
-[[ -n ${NO_COLOR:-} || ! -t 2 ]] && say() { printf '==> %s\n' "$*" >&2; }
+if [[ -n ${NO_COLOR:-} || ! -t 2 ]]; then
+  say() { printf '==> %s\n' "$*" >&2; }
+  die() { printf 'Помилка: %s\n' "$*" >&2; exit 1; }
+fi
 
 usage() {
   cat <<EOF
 Снігопад $VERSION — скрипт збірки
 
-  ./snowfall.sh build [linux|deb|appimage|windows|all]
-                                          зібрати в builds/: linux — .deb і AppImage (типово),
+  ./snowfall.sh build [linux|deb|appimage|windows|distros|all]
+                                          зібрати в builds/: linux — .deb і AppImage цієї машини (типово),
+                                          distros — пакети для всіх дистрибутивів і універсальний AppImage
+                                          (у Docker), distro <назва> — один із них,
                                           windows — інсталятор .exe і портативний .zip (у віртуальній Windows),
                                           all — усе
   ./snowfall.sh dev                       вкладений KWin у вікні з ефектом із build/ + вікно налаштувань
-  ./snowfall.sh test [--nested|windows]   юніт-тести; --nested — ще й смоук-тест у вкладеному KWin;
-                                          windows — збірка, тести й перевірка інсталятора у віртуальній Windows
+  ./snowfall.sh test [--nested|windows|packages [назва…]]
+                                          юніт-тести; --nested — ще й смоук-тест у вкладеному KWin;
+                                          windows — збірка, тести й перевірка інсталятора у віртуальній Windows;
+                                          packages — встановлення пакетів із builds/ у чистих контейнерах
   ./snowfall.sh screenshots               перезняти скріни для README і посібника (docs/guides/img, англійською)
   ./snowfall.sh translations              оновити translations/snowfall_uk.ts з коду й перевірити, що все перекладено
   ./snowfall.sh release <версія>          підняти версію, додати розділ у CHANGELOG.md, зібрати все
-  ./snowfall.sh release-files             зібрати для публікації на GitHub: пакети, SHA256SUMS, RELEASE_NOTES.md
+  ./snowfall.sh release-files [ci [запуск]]
+                                          зібрати для публікації на GitHub: пакети, SHA256SUMS, RELEASE_NOTES.md;
+                                          ci — пакети з GitHub Actions (release.yml для тегу v$VERSION)
   ./snowfall.sh help                      ця довідка
 
 Ваша сесія KDE не зачіпається: dev і тести працюють у вкладеному KWin.
 Windows-версія збирається у віртуальній Windows (libvirt, без root); вона вмикається лише на час збірки.
+Дистрибутиви: $(distro_names | tr '\n' ' ')
 EOF
 }
 
-compile() {
+compile() { # $1 = build type; SNOWFALL_EFFECT=OFF builds without the KWin effect (overlay engine only)
   local type=${1:-RelWithDebInfo}
-  cmake -S "$ROOT" -B "$BUILD" -G Ninja -DCMAKE_BUILD_TYPE="$type" -DCMAKE_INSTALL_PREFIX=/usr >/dev/null
+  cmake -S "$ROOT" -B "$BUILD" -G Ninja -DCMAKE_BUILD_TYPE="$type" -DCMAKE_INSTALL_PREFIX=/usr \
+    -DSNOWFALL_BUILD_EFFECT="${SNOWFALL_EFFECT:-ON}" >/dev/null
   cmake --build "$BUILD" -j"$(nproc)"
 }
-
-kwin_version() { dpkg-query -W -f='${Version}' kwin-wayland 2>/dev/null || die "kwin-wayland не встановлено"; }
 
 stage() { # $1 = destdir
   rm -rf "$1"
   DESTDIR="$1" cmake --install "$BUILD" --strip >/dev/null
 }
 
+# The upstream KWin version the effect in a staged tree was built against (it loads only into exactly this KWin);
+# empty when the build has no effect.
+kwin_built_for() {
+  [[ -n $(find "$1" -name 'libsnowfall-effect-*.so' -print -quit) ]] || return 0
+  grep -oP 'KWIN_PLUGIN_VERSION_STRING "\K[^"]+' /usr/include/kwin/config-kwin.h
+}
+
+next_patch() { awk -F. '{printf "%d.%d.%d", $1, $2, $3+1}' <<<"$1"; }
+
 build_deb() {
   say "Пакет .deb"
-  local st="$BUILD/deb-root" arch upstream next
+  local st="$BUILD/deb-root" arch upstream epoch suffix deb relation=""
   stage "$st"
   arch=$(dpkg --print-architecture)
-  # The effect is bound to the exact KWin plugin ABI it was built against.
-  upstream=$(grep -oP 'KWIN_PLUGIN_VERSION_STRING "\K[^"]+' /usr/include/kwin/config-kwin.h)
-  next=$(awk -F. '{printf "%d.%d.%d", $1, $2, $3+1}' <<<"$upstream")
+  # Debian keeps the plain name the 1.4.x updater looks for; Ubuntu packages carry the release.
+  suffix=$(. /etc/os-release; [[ $ID == ubuntu ]] && echo "_ubuntu$VERSION_ID" || true)
+  deb="$OUT/snowfall_${VERSION}${suffix}_${arch}.deb"
+  upstream=$(kwin_built_for "$st")
+  if [[ -n $upstream ]]; then
+    # The effect is bound to the exact KWin plugin ABI it was built against. Breaks, not Depends: KWin is not
+    # pulled onto other desktops, and on Plasma apt keeps KWin and the effect matching (without a matching KWin
+    # the app falls back to its overlay engine).
+    epoch=$(dpkg-query -W -f='${Version}' kwin-dev | sed -n 's/^\([0-9]*\):.*/\1:/p')
+    relation="Breaks: kwin-wayland (<< ${epoch}${upstream}), kwin-wayland (>= ${epoch}$(next_patch "$upstream")~)"
+  fi
   mkdir -p "$st/DEBIAN" "$st/usr/share/doc/snowfall"
   cp "$ROOT/CHANGELOG.md" "$st/usr/share/doc/snowfall/"
-  local shlibs
+  # Library dependencies of everything except the effect: KWin brings the libraries the effect needs when it loads
+  # it, and requiring them would install KWin on every desktop.
+  local shlibs elfs=() f
+  while IFS= read -r f; do file -b "$f" | grep -q '^ELF' && elfs+=("$f"); done \
+    < <(find "$st/usr" -type f \( -path '*/bin/*' -o -name '*.so*' \) -not -path '*/plugins/kwin/*')
   shlibs=$(cd "$BUILD" && mkdir -p shlibs/debian && printf 'Source: snowfall\n\nPackage: snowfall\nArchitecture: any\n' > shlibs/debian/control \
-    && cd shlibs && dpkg-shlibdeps -O "$st/usr/bin/snowfall" "$(find "$st" -name snowfall.so)" "$(find "$st" -name 'libsnowfall-effect-*.so')" 2>/dev/null | sed 's/^shlibs:Depends=//')
-  cat > "$st/DEBIAN/control" <<EOF
-Package: snowfall
-Version: $VERSION
-Architecture: $arch
-Maintainer: tequrity <185070398+tequrity@users.noreply.github.com>
-Depends: ${shlibs}, kwin-wayland (>= 4:${upstream}), kwin-wayland (<< 4:${next}~), qml6-module-org-kde-kirigami, qml6-module-org-kde-plasma-plasma5support, plasma-workspace
+    && cd shlibs && dpkg-shlibdeps -O "${elfs[@]}" 2>/dev/null | sed 's/^shlibs:Depends=//')
+  {
+    printf '%s\n' "Package: snowfall" "Version: $VERSION" "Architecture: $arch" \
+      "Maintainer: tequrity <185070398+tequrity@users.noreply.github.com>" "Depends: $shlibs" \
+      "Suggests: plasma-workspace, qml6-module-org-kde-kirigami, qml6-module-org-kde-plasma-plasma5support"
+    [[ -z $relation ]] || echo "$relation"
+    cat <<'CONTROL'
 Section: x11
 Priority: optional
-Description: Snow on the KDE Plasma desktop that piles up on windows
- A KWin effect: snowflakes fall over the desktop, settle into drifts on
- window tops and on the panel, and are shaken off when a window is moved
- briskly. Includes a settings app (Ukrainian UI) and a panel button.
-EOF
-  cat > "$st/DEBIAN/postinst" <<'EOF'
+Homepage: https://github.com/tequrity/Snowfall
+Description: Snow on the desktop that piles up on windows
+ Snowflakes fall over the desktop, settle into drifts on window tops and on
+ the panel, and are shaken off when a window is moved briskly. On KDE Plasma
+ a KWin effect draws the snow; on other desktops a transparent overlay does.
+ Includes a settings app (English and Ukrainian) and a Plasma panel button.
+CONTROL
+  } > "$st/DEBIAN/control"
+  cat > "$st/DEBIAN/postinst" <<'POSTINST'
 #!/bin/sh
 set -e
 if [ "$1" = configure ] && [ -n "$2" ]; then
   echo "Снігопад оновлено. Щоб нова версія ефекту запрацювала зараз: snowfall restart (або «Перезапустити» в меню кнопки ❄)."
 fi
 exit 0
-EOF
+POSTINST
   chmod 755 "$st/DEBIAN/postinst"
   mkdir -p "$OUT"
-  local deb="$OUT/snowfall_${VERSION}_${arch}.deb"
   dpkg-deb --root-owner-group --build "$st" "$deb" >/dev/null
-  say "Готово: $deb"
+  say "Готово: $deb${upstream:+ (ефект для KWin $upstream)}"
 }
 
 fetch_runtime() {
@@ -144,8 +177,197 @@ EOF
   say "Готово: $img"
 }
 
-win_fetch() { # download the pinned Windows tools into the cache, checking sha256
-  local entry file url sum dir="$CACHE/windows"
+# --- Packages for other distributions, built in containers (packaging/ci/) -------------------------------------
+# name|builder (packaging/ci/<builder>.Dockerfile)|base image|package kind|KWin effect (ON/OFF)
+# The effect is pinned to the KWin it was built against on fixed releases; rolling ones (Arch, Tumbleweed) get no
+# pin. OFF: the effect does not compile against that KWin (as of 2026-12 it builds only against KWin 6.3, Debian 13;
+# KWin 6.6+ changed the effect API), the package carries the overlay engine only. Flip to ON once it compiles.
+DISTROS=(
+  "debian13|debian|debian:13|deb|ON"
+  "ubuntu26.04|debian|ubuntu:26.04|deb|OFF"
+  "ubuntu26.10|debian|ubuntu:26.10|deb|OFF"
+  "fedora45|fedora|fedora:45|rpm|OFF"
+  "fedora44|fedora|fedora:44|rpm|OFF"
+  "tumbleweed|tumbleweed|opensuse/tumbleweed:latest|rpm|OFF"
+  "arch|arch|archlinux:base-devel|arch|OFF"
+  "appimage|appimage|ubuntu:24.04|appimage|OFF"
+)
+
+distro_field() { # $1 = name, $2 = field number (1-based)
+  local e
+  for e in "${DISTROS[@]}"; do [[ ${e%%|*} == "$1" ]] && { cut -d'|' -f"$2" <<<"$e"; return; }; done
+  die "невідомий дистрибутив: $1 ($(distro_names | tr '\n' ' '))"
+}
+distro_names() { local e; for e in "${DISTROS[@]}"; do echo "${e%%|*}"; done; }
+
+# The package file a distro build produces (the names the updater and the release notes use).
+distro_package() { # $1 = name
+  local v=$VERSION
+  case $1 in
+    debian13) echo "snowfall_${v}_amd64.deb" ;;
+    ubuntu*) echo "snowfall_${v}_${1}_amd64.deb" ;;
+    fedora*) echo "snowfall-${v}-1.fc${1#fedora}.x86_64.rpm" ;;
+    tumbleweed) echo "snowfall-${v}-1.tw.x86_64.rpm" ;;
+    arch) echo "snowfall-${v}-1-x86_64.pkg.tar.zst" ;;
+    appimage) echo "Snowfall-${v}-x86_64.AppImage" ;;
+  esac
+}
+
+# Builds one distro package in its container. The sources are mounted read-only, the build runs as the calling
+# user (packaging/ci/as-user.sh: no root-owned files in builds/), the package lands in builds/. Log: build/distros/<name>.log.
+build_distro() { # $1 = name
+  local name=$1 builder base kind effect log
+  builder=$(distro_field "$name" 2); base=$(distro_field "$name" 3); kind=$(distro_field "$name" 4); effect=$(distro_field "$name" 5)
+  command -v docker >/dev/null || die "потрібен Docker"
+  log="$ROOT/build/distros/$name.log"
+  mkdir -p "$ROOT/build/distros" "$OUT"
+  say "$name: образ snowfall-build:$name"
+  nice docker build --progress=plain --pull=false -t "snowfall-build:$name" --build-arg BASE="$base" \
+    -f "$ROOT/packaging/ci/$builder.Dockerfile" "$ROOT/packaging/ci" >"$log" 2>&1 \
+    || { tail -40 "$log" >&2; die "$name: образ не зібрався, журнал: $log"; }
+  say "$name: збірка $(distro_package "$name")"
+  nice docker run --rm -e NO_COLOR=1 -e SNOWFALL_BUILD_DIR=/tmp/build -e SNOWFALL_OUT_DIR=/out -e SNOWFALL_EFFECT="$effect" \
+    -v "$ROOT:/src:ro" -v "$OUT:/out" "snowfall-build:$name" \
+    /src/packaging/ci/as-user.sh "$(id -u)" "$(id -g)" /src/snowfall.sh package "$kind" >>"$log" 2>&1 \
+    || { tail -60 "$log" >&2; die "$name: збірка не вдалась, журнал: $log"; }
+  [[ -f "$OUT/$(distro_package "$name")" ]] || die "$name: немає $(distro_package "$name"), журнал: $log"
+  say "Готово: $OUT/$(distro_package "$name")"
+}
+
+# All distro packages, at most two containers at a time (the AppImage last: it takes the effect from the Debian
+# 13 package).
+build_distros() {
+  local name failed=0
+  local -a names=()
+  mapfile -t names < <(distro_names | grep -v '^appimage$')
+  for name in "${names[@]}"; do
+    while (($(jobs -rp | wc -l) >= ${SNOWFALL_JOBS:-2})); do wait -n || failed=1; done
+    build_distro "$name" &
+  done
+  while (($(jobs -rp | wc -l) > 0)); do wait -n || failed=1; done
+  ((failed == 0)) || die "не всі пакети зібрались (журнали: build/distros/)"
+  build_distro appimage
+}
+
+# Sources as GitHub's tag archive lays them out (Snowfall-<version>/), for rpmbuild and makepkg.
+source_tarball() { # $1 = output file
+  tar -C "$ROOT" --exclude-vcs --exclude-vcs-ignores --exclude=./build --exclude=./builds --exclude=./secrets \
+    --exclude=./.claude --exclude=./AGENTS.md --exclude=./CLAUDE.md --exclude=./HANDOFF.md --exclude=./concept.md \
+    --exclude=./docs/decisions.md --transform "s|^\.|Snowfall-$VERSION|" -czf "$1" .
+}
+
+unit_tests() { say "Юніт-тести"; (cd "$BUILD" && ctest --output-on-failure); }
+
+build_rpm() {
+  say "Пакет .rpm"
+  local top="$BUILD/rpm" dist kwin="" rpm args=()
+  rm -rf "$top"; mkdir -p "$top/SOURCES" "$OUT"
+  source_tarball "$top/SOURCES/snowfall-$VERSION.tar.gz"
+  dist=$(. /etc/os-release; case $ID in fedora) echo ".fc$VERSION_ID" ;; opensuse-tumbleweed) echo .tw ;; *) echo ".$ID${VERSION_ID//./}" ;; esac)
+  if [[ ${SNOWFALL_EFFECT:-ON} == ON ]]; then
+    kwin=$(grep -oP 'KWIN_PLUGIN_VERSION_STRING "\K[^"]+' /usr/include/kwin/config-kwin.h)
+    [[ $dist == .tw ]] || args+=(--define "kwin_pin $kwin" --define "kwin_next $(next_patch "$kwin")")
+  else
+    args+=(--without effect)
+  fi
+  rpmbuild -bb --define "_topdir $top" --define "snowfall_version $VERSION" --define "snowfall_dist $dist" \
+    "${args[@]}" "$ROOT/packaging/rpm/snowfall.spec"
+  rpm="snowfall-$VERSION-1$dist.x86_64.rpm"
+  cp "$top/RPMS/x86_64/$rpm" "$OUT/"
+  say "Готово: $OUT/$rpm${kwin:+ (ефект для KWin $kwin)}"
+}
+
+build_arch() {
+  say "Пакет Arch"
+  local dir="$BUILD/arch" pkg="snowfall-$VERSION-1-x86_64.pkg.tar.zst"
+  rm -rf "$dir"; mkdir -p "$dir" "$OUT"
+  source_tarball "$dir/snowfall-$VERSION.tar.gz"
+  # The repository PKGBUILD downloads the tag from GitHub; here it builds these sources.
+  sed -e "s/^pkgver=.*/pkgver=$VERSION/" -e "s|^source=.*|source=(\"snowfall-$VERSION.tar.gz\")|" \
+    "$ROOT/packaging/arch/PKGBUILD" > "$dir/PKGBUILD"
+  (cd "$dir" && PKGDEST="$dir/out" BUILDDIR="$dir/work" SRCDEST="$dir" makepkg --force --noconfirm --noprogressbar)
+  cp "$dir/out/$pkg" "$OUT/"
+  say "Готово: $OUT/$pkg"
+}
+
+# Universal AppImage (inside packaging/ci/appimage.Dockerfile): the app built against the bundled Qt 6.10, with Qt,
+# KConfig, LayerShellQt and the Wayland/X11 platform plugins inside, so it runs without Plasma or KF6 on the
+# system. The KWin effect comes from the Debian 13 package next to it in builds/; it loads only into the KWin it
+# was built for (install-user checks), everywhere else the overlay engine draws the snow.
+build_appimage_universal() {
+  say "Універсальний AppImage"
+  local st="$BUILD/appdir-stage" app="$BUILD/AppDir" img="$OUT/Snowfall-${VERSION}-x86_64.AppImage"
+  local deb="$OUT/snowfall_${VERSION}_amd64.deb" tools=/opt/appimage
+  [[ -f $deb ]] || die "немає $deb (ефект KWin для AppImage): спершу ./snowfall.sh build distro debian13"
+  SNOWFALL_EFFECT=OFF compile Release
+  [[ -n ${SNOWFALL_SKIP_TESTS:-} ]] || unit_tests
+  stage "$st"
+  rm -rf "$app"; mkdir -p "$app"
+  cp -a "$st/usr" "$app/"
+  cat > "$BUILD/AppRun" <<'APPRUN'
+#!/bin/sh
+# Snowfall AppImage: everything it needs is inside (Qt, KConfig, LayerShellQt); the KWin effect inside is used only
+# when it matches the system KWin.
+HERE=$(dirname "$(readlink -f "$0")")
+export APPDIR="${APPDIR:-$HERE}"
+for hook in "$HERE"/apprun-hooks/*.sh; do [ -f "$hook" ] && . "$hook"; done
+export XDG_DATA_DIRS="$HERE/usr/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+exec "$HERE/usr/bin/snowfall" "$@"
+APPRUN
+  chmod 755 "$BUILD/AppRun"
+  # Qt plugins: platforms (xcb, wayland, offscreen), Wayland shell integrations (layer-shell from LayerShellQt),
+  # image formats (svg icons), TLS (update checks).
+  EXTRA_PLATFORM_PLUGINS="libqwayland.so;libqoffscreen.so" EXTRA_QT_MODULES="waylandclient;svg" \
+  NO_STRIP=1 "$tools/linuxdeploy-x86_64.AppImage" --appdir "$app" --executable "$app/usr/bin/snowfall" \
+    --desktop-file "$app/usr/share/applications/org.tequrity.snowfall.desktop" \
+    --icon-file "$app/usr/share/icons/hicolor/scalable/apps/org.tequrity.snowfall.svg" \
+    --custom-apprun "$BUILD/AppRun" --plugin qt
+  if [[ -d /opt/qt/plugins/wayland-shell-integration ]]; then
+    mkdir -p "$app/usr/plugins/wayland-shell-integration"
+    cp -n /opt/qt/plugins/wayland-shell-integration/*.so "$app/usr/plugins/wayland-shell-integration/"
+  fi
+  # The effect, untouched by linuxdeploy (it links the system KWin and Qt when KWin loads it).
+  rm -rf "$BUILD/deb-x"; dpkg-deb -x "$deb" "$BUILD/deb-x"
+  mkdir -p "$app/usr/lib/qt6/plugins/kwin"
+  cp -a "$BUILD/deb-x/usr/lib/x86_64-linux-gnu/qt6/plugins/kwin/effects" "$app/usr/lib/qt6/plugins/kwin/"
+  mkdir -p "$OUT"
+  ARCH=x86_64 "$tools/appimagetool-x86_64.AppImage" --no-appstream --runtime-file "$tools/runtime-x86_64" "$app" "$img"
+  chmod 755 "$img"
+  say "Готово: $img ($(du -h "$img" | cut -f1))"
+}
+
+# Inside a package container: `snowfall.sh package deb|rpm|arch|appimage` (called by build_distro).
+cmd_package() {
+  case ${1:-} in
+    deb) compile; [[ -n ${SNOWFALL_SKIP_TESTS:-} ]] || unit_tests; build_deb ;;
+    rpm) build_rpm ;; # tests run in the spec's %check
+    arch) build_arch ;; # and in the PKGBUILD's check()
+    appimage) build_appimage_universal ;;
+    *) die "package deb|rpm|arch|appimage" ;;
+  esac
+}
+
+# Clean-container install tests of the packages in builds/ (tests/package/).
+cmd_test_packages() { # [name…]
+  local name file failed=()
+  local -a names=("$@")
+  ((${#names[@]})) || mapfile -t names < <(distro_names)
+  for name in "${names[@]}"; do
+    file="$OUT/$(distro_package "$name")"
+    [[ -f $file ]] || { say "$name: немає $(basename "$file") — пропущено (./snowfall.sh build distro $name)"; failed+=("$name"); continue; }
+    say "$name: перевірка $(basename "$file") у чистому контейнері"
+    if [[ $name == appimage ]]; then
+      nice "$ROOT/tests/package/appimage-clean-run.sh" "$file" || failed+=("$name")
+    else
+      nice "$ROOT/tests/package/clean-install.sh" "$name" "$(distro_field "$name" 3 | sed 's/:base-devel$/:latest/')" "$file" "$VERSION" || failed+=("$name")
+    fi
+  done
+  ((${#failed[@]} == 0)) || die "не пройшли: ${failed[*]}"
+  say "Усі перевірки пакетів пройшли"
+}
+
+win_fetch() { # [dir] download the pinned Windows tools (into the cache by default), checking sha256; also used by CI
+  local entry file url sum dir="${1:-$CACHE/windows}"
   mkdir -p "$dir"
   for entry in "${WIN_DOWNLOADS[@]}"; do
     IFS='|' read -r file url sum <<<"$entry"
@@ -194,19 +416,25 @@ build_windows() {
 
 cmd_build() {
   local what=${1:-linux}
-  if [[ $what == windows ]]; then build_windows; return; fi
+  case $what in
+    windows) build_windows; return ;;
+    distros) build_distros; return ;;
+    distro) [[ -n ${2:-} ]] || die "вкажіть дистрибутив: $(distro_names | tr '\n' ' ')"; build_distro "$2"; return ;;
+  esac
   compile
   case $what in
     deb) build_deb ;;
     appimage) build_appimage ;;
     linux) build_deb; build_appimage ;;
-    all) build_deb; build_appimage; build_windows ;;
-    *) die "невідомий тип збірки: $what (linux|deb|appimage|windows|all)" ;;
+    # The universal AppImage from `distros` replaces the host one (same file name).
+    all) build_deb; build_appimage; build_distros; build_windows ;;
+    *) die "невідомий тип збірки: $what (linux|deb|appimage|distros|distro <назва>|windows|all)" ;;
   esac
 }
 
 cmd_test() {
   if [[ ${1:-} == windows ]]; then build_windows e2e; return; fi
+  if [[ ${1:-} == packages ]]; then shift; cmd_test_packages "$@"; return; fi
   compile
   say "Юніт-тести"
   (cd "$BUILD" && ctest --output-on-failure)
@@ -250,6 +478,7 @@ cmd_release() {
   [[ $v =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "вкажіть версію у форматі X.Y.Z"
   echo "$v" > "$ROOT/VERSION"
   sed -i "s/\"Version\": \"[0-9.]*\"/\"Version\": \"$v\"/" "$ROOT/plasmoid/org.tequrity.snowfall/metadata.json"
+  sed -i -e "s/^pkgver=.*/pkgver=$v/" -e "s/^pkgrel=.*/pkgrel=1/" "$ROOT/packaging/arch/PKGBUILD"
   if ! grep -q "^## \[$v\]" "$ROOT/CHANGELOG.md"; then
     sed -i "0,/^## /s//## [$v] — $(date +%F)\n\n- TODO: describe the changes\n\n## /" "$ROOT/CHANGELOG.md"
   fi
@@ -259,18 +488,58 @@ cmd_release() {
   say "Версія $v. Заповніть розділ у CHANGELOG.md."
 }
 
-# Everything a GitHub release needs, in builds/release-<version>/: the four packages, SHA256SUMS (the in-app
-# updater refuses packages without a matching sum) and the release notes taken from CHANGELOG.md.
+# Everything a GitHub release needs, in builds/release-<version>/: every package, SHA256SUMS (the in-app updater
+# refuses packages without a matching sum), its signature when sign_release_sums is defined, and the release notes
+# taken from CHANGELOG.md. `release-files ci [run id]` takes the packages from the release workflow run of the tag
+# v<version> on GitHub (`gh` logged in) instead of builds/.
+release_packages() {
+  local name
+  for name in $(distro_names); do distro_package "$name"; done
+  echo "Snowfall-${VERSION}-windows-setup.exe" "Snowfall-${VERSION}-windows-portable.zip" | tr ' ' '\n'
+}
+
+fetch_ci_artifacts() { # $1 = destination, $2 = run id (default: the newest successful release run of the tag)
+  local dest=$1 run=${2:-} repo=${SNOWFALL_REPO:-tequrity/Snowfall} tag="v$VERSION" sha tmp f
+  command -v gh >/dev/null || die "потрібен GitHub CLI (gh), увійдіть: gh auth login"
+  if [[ -z $run ]]; then
+    run=$(gh run list -R "$repo" --workflow release.yml --branch "$tag" --status success --limit 1 \
+      --json databaseId --jq '.[0].databaseId // empty')
+    [[ -n $run ]] || die "немає успішного запуску release.yml для $tag у $repo (вкажіть номер: release-files ci <run id>)"
+  fi
+  sha=$(gh run view "$run" -R "$repo" --json headSha --jq .headSha)
+  if git -C "$ROOT" rev-parse -q --verify "$tag^{commit}" >/dev/null; then
+    [[ $sha == "$(git -C "$ROOT" rev-parse "$tag^{commit}")" ]] || die "запуск $run зібрано з $sha, а $tag — інший коміт"
+  else
+    say "Тегу $tag тут немає — не перевірено, що запуск $run зібрано з нього (коміт $sha)"
+  fi
+  say "Артефакти запуску $run ($repo, коміт ${sha:0:12})"
+  tmp=$(mktemp -d)
+  gh run download "$run" -R "$repo" -D "$tmp" >/dev/null || { rm -rf "$tmp"; die "не вдалося завантажити артефакти запуску $run"; }
+  for f in $(release_packages); do
+    local found
+    found=$(find "$tmp" -type f -name "$f" -print -quit)
+    [[ -n $found ]] || { rm -rf "$tmp"; die "у запуску $run немає $f"; }
+    cp "$found" "$dest/"
+  done
+  rm -rf "$tmp"
+}
+
 cmd_release_files() {
   local v=$VERSION out="$ROOT/builds/release-$VERSION" f
-  local files=("snowfall_${v}_amd64.deb" "Snowfall-${v}-x86_64.AppImage" "Snowfall-${v}-windows-setup.exe" "Snowfall-${v}-windows-portable.zip")
-  for f in "${files[@]}"; do [[ -f "$ROOT/builds/$f" ]] || die "нема builds/$f — спершу ./snowfall.sh build all"; done
+  local -a files
+  mapfile -t files < <(release_packages)
   rm -rf "$out"; mkdir -p "$out"
-  for f in "${files[@]}"; do cp "$ROOT/builds/$f" "$out/"; done
+  if [[ ${1:-} == ci ]]; then
+    fetch_ci_artifacts "$out" "${2:-}"
+  else
+    for f in "${files[@]}"; do [[ -f "$ROOT/builds/$f" ]] || die "нема builds/$f — спершу ./snowfall.sh build all (або release-files ci)"; done
+    for f in "${files[@]}"; do cp "$ROOT/builds/$f" "$out/"; done
+  fi
   (cd "$out" && sha256sum "${files[@]}" > SHA256SUMS)
+  declare -F sign_release_sums >/dev/null && sign_release_sums "$out"
   awk -v v="$v" '$0 ~ "^## \\[" v "\\]" {on=1; next} on && /^## / {exit} on' "$ROOT/CHANGELOG.md" > "$out/changes.md"
   [[ -s "$out/changes.md" ]] || die "у CHANGELOG.md немає розділу [$v]"
-  { cat "$ROOT/packaging/release-notes-head.md" | sed "s/@VERSION@/$v/g"; echo; echo "## What's new"; cat "$out/changes.md"; } > "$out/RELEASE_NOTES.md"
+  { sed "s/@VERSION@/$v/g" "$ROOT/packaging/release-notes-head.md"; echo; echo "## What's new"; cat "$out/changes.md"; } > "$out/RELEASE_NOTES.md"
   rm "$out/changes.md"
   say "Готово: $out"
   ls -1 "$out" >&2
@@ -302,8 +571,10 @@ main() {
     test) cmd_test "$@" ;;
     screenshots) cmd_screenshots ;;
     translations) cmd_translations ;;
-    release-files) cmd_release_files ;;
+    release-files) cmd_release_files "$@" ;;
     release) cmd_release "$@" ;;
+    package) cmd_package "$@" ;;
+    fetch-windows-tools) win_fetch "$@" ;;
     help | -h | --help) usage ;;
     "") menu ;;
     *) usage; exit 64 ;;

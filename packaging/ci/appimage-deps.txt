@@ -1,0 +1,18 @@
+# Pinned inputs of the universal AppImage (packaging/ci/appimage.Dockerfile). One line per file: name|url|sha256.
+# Qt: the official binaries from download.qt.io (sha256 as Qt publishes it next to each archive).
+# KDE: release tarballs from download.kde.org (sha256 of the file; KDE signs them with GPG, .sig next to them).
+# AppImage tools: GitHub releases (tag in the URL).
+qtbase.7z|https://download.qt.io/online/qtsdkrepository/linux_x64/desktop/qt6_6103/qt6_6103/qt.qt6.6103.linux_gcc_64/6.10.3-0-202603310406qtbase-Linux-RHEL_9_4-GCC-Linux-RHEL_9_4-X86_64.7z|3c12871c69f5350c82a9f04e9a064fc78953008dfa93278a58ebcc622cf401a8
+qtwayland.7z|https://download.qt.io/online/qtsdkrepository/linux_x64/desktop/qt6_6103/qt6_6103/qt.qt6.6103.linux_gcc_64/6.10.3-0-202603310406qtwayland-Linux-RHEL_9_4-GCC-Linux-RHEL_9_4-X86_64.7z|e1b74b283d0f810e852526018c883d98869e8f48a6e66d8d3296039d5f704c17
+qttools.7z|https://download.qt.io/online/qtsdkrepository/linux_x64/desktop/qt6_6103/qt6_6103/qt.qt6.6103.linux_gcc_64/6.10.3-0-202603310406qttools-Linux-RHEL_9_4-GCC-Linux-RHEL_9_4-X86_64.7z|f32a53e2c1569246bffce542497aa44f3eb378ff911c6153cdfcfe22603b1bf5
+qttranslations.7z|https://download.qt.io/online/qtsdkrepository/linux_x64/desktop/qt6_6103/qt6_6103/qt.qt6.6103.linux_gcc_64/6.10.3-0-202603310406qttranslations-Linux-RHEL_9_4-GCC-Linux-RHEL_9_4-X86_64.7z|adc31beed088e65cfe71388c7673652bb971f73bc68903aa090e693ee411c957
+qtsvg.7z|https://download.qt.io/online/qtsdkrepository/linux_x64/desktop/qt6_6103/qt6_6103/qt.qt6.6103.linux_gcc_64/6.10.3-0-202603310406qtsvg-Linux-RHEL_9_4-GCC-Linux-RHEL_9_4-X86_64.7z|0993f77ab7efe07df87857cdaefd313759d0fef2949b076b88e92a300d3c6742
+qtdeclarative.7z|https://download.qt.io/online/qtsdkrepository/linux_x64/desktop/qt6_6103/qt6_6103/qt.qt6.6103.linux_gcc_64/6.10.3-0-202603310406qtdeclarative-Linux-RHEL_9_4-GCC-Linux-RHEL_9_4-X86_64.7z|098a985c49c3fe819f1baeb881671fa0310aff2a18f5716a8d47a0ca454d8ff1
+icu.7z|https://download.qt.io/online/qtsdkrepository/linux_x64/desktop/qt6_6103/qt6_6103/qt.qt6.6103.linux_gcc_64/6.10.3-0-202603310406icu-linux-Rhel8.6-x86_64.7z|513830e56495b5a5d4b74e7b9ec861906cf0938fa5a8b79d08e097d41011eb6c
+extra-cmake-modules.tar.xz|https://download.kde.org/stable/frameworks/6.24/extra-cmake-modules-6.24.0.tar.xz|8ef3f7e176588e099c02559d20ddf4fed0590f92c168f0bcc60a7e638ba1e6a3
+kconfig.tar.xz|https://download.kde.org/stable/frameworks/6.24/kconfig-6.24.0.tar.xz|45cfbdd8419bd1ade54a6f54050f2465de76a4f91b7a702b806930e6fbb3651f
+layer-shell-qt.tar.xz|https://download.kde.org/stable/plasma/6.6.5/layer-shell-qt-6.6.5.tar.xz|e8c145545ac49d5325f16ff710b521deab6e5b9745fcc18ab431252224a8f982
+linuxdeploy|https://github.com/linuxdeploy/linuxdeploy/releases/download/1-alpha-20251107-1/linuxdeploy-x86_64.AppImage|c20cd71e3a4e3b80c3483cef793cda3f4e990aca14014d23c544ca3ce1270b4d
+linuxdeploy-plugin-qt|https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/1-alpha-20250213-1/linuxdeploy-plugin-qt-x86_64.AppImage|15106be885c1c48a021198e7e1e9a48ce9d02a86dd0a1848f00bdbf3c1c92724
+appimagetool|https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage|ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0
+runtime-x86_64|https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64|2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
