@@ -1,0 +1,61 @@
+# Reusable Windows build (called by ci.yml and release.yml): the same packaging/windows scripts as the local VM build
+# (./snowfall.sh build windows), with the tool folders on the runner instead of C:\snowfall-tools.
+# Output names: Snowfall-<version>-windows-setup.exe, Snowfall-<version>-windows-portable.zip.
+name: Windows build
+on:
+  workflow_call:
+    inputs:
+      retention-days:
+        type: number
+        default: 14
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build, unit tests, installer, portable zip
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download the pinned tools (Qt 6.10.3 MSVC, Inno Setup 7.1.1; sha256-checked)
+        shell: bash
+        run: ./snowfall.sh fetch-windows-tools "$(cygpath -u "$RUNNER_TEMP")/dl"
+      - name: Unpack the tools
+        shell: pwsh
+        run: |
+          $qt = (Select-String -Path snowfall.sh -Pattern '^WIN_QT=(.+)$').Matches[0].Groups[1].Value
+          $inno = (Select-String -Path snowfall.sh -Pattern '^WIN_INNO=(.+)$').Matches[0].Groups[1].Value
+          ./packaging/windows/provision.ps1 -QtVersion $qt -InnoVersion $inno -Tools "$env:RUNNER_TEMP\tools" -Downloads "$env:RUNNER_TEMP\dl"
+          "QT_VERSION=$qt" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+      - name: Build
+        shell: pwsh
+        run: ./packaging/windows/build.ps1 -QtVersion $env:QT_VERSION -Src $env:GITHUB_WORKSPACE -Root "$env:RUNNER_TEMP\snowfall" -Tools "$env:RUNNER_TEMP\tools"
+      # Code signing (SignPath Foundation, docs/dev/code-signing.md). Enable once the project is approved: upload the
+      # unsigned files as an artifact, then submit that artifact for signing. The token is a repository secret;
+      # it is never written here.
+      # - name: Upload unsigned files for signing
+      #   id: unsigned
+      #   uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      #   with:
+      #     name: unsigned-windows
+      #     path: ${{ runner.temp }}\snowfall\out\*
+      # - name: Sign (SignPath)
+      #   uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
+      #   with:
+      #     api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+      #     organization-id: <SignPath organization id>
+      #     project-slug: snowfall
+      #     signing-policy-slug: release-signing
+      #     artifact-configuration-slug: windows
+      #     github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+      #     wait-for-completion: true
+      #     output-artifact-directory: ${{ runner.temp }}\snowfall\out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-windows
+          path: ${{ runner.temp }}\snowfall\out\Snowfall-*
+          retention-days: ${{ inputs.retention-days }}
+          if-no-files-found: error

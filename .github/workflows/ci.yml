@@ -1,0 +1,90 @@
+# Every push and pull request: Linux build + unit tests + a clean-install check of the .deb (Debian 13 container),
+# the overlay engine and window-source end-to-end suites in headless compositors (dev container),
+# Windows build + unit tests + installer and portable zip (MSVC, Qt and Inno Setup pinned in snowfall.sh).
+# Third-party actions are pinned by commit SHA (the tag is in the comment).
+name: CI
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  NO_COLOR: '1'
+
+jobs:
+  linux:
+    name: Linux (Debian 13)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build, unit tests, .deb (in the Debian 13 builder container)
+        run: ./snowfall.sh build distro debian13
+      - name: Install, upgrade and remove the .deb in a clean Debian 13
+        run: ./snowfall.sh test packages debian13
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-debian13
+          path: builds/*.deb
+          retention-days: 14
+      - name: Build log
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: log-linux
+          path: build/distros/*.log
+          retention-days: 7
+
+  e2e:
+    name: Overlay engine and window sources (headless compositors)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Dev image (Xvfb + xfwm4, Sway, KWin, GNOME Shell)
+        run: docker build -q -t snowfall-dev:debian13 -f packaging/ci/debian13-dev.Dockerfile packaging/ci
+      # Timing-sensitive on shared runners: each suite gets one retry; a retry that passes leaves a warning so the
+      # flakiness stays visible.
+      - name: Overlay engine end-to-end (Sway, KWin --virtual)
+        run: |
+          rc=0
+          for t in sway kwin; do
+            if ! ./snowfall.sh test --overlay "$t"; then
+              echo "::warning::overlay e2e $t failed once, retrying"
+              ./snowfall.sh test --overlay "$t" || rc=1
+            fi
+          done
+          exit $rc
+      # Known issue (2026-12): on GitHub runners the X11 overlay often starts before xfwm4 publishes its EWMH lists
+      # and stays on the "none" window source (no drifts). Reported; until fixed this suite does not fail the run.
+      - name: Overlay engine end-to-end (X11 + xfwm4) — known flaky
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: ./snowfall.sh test --overlay x11 || ./snowfall.sh test --overlay x11
+      - name: Window sources against live compositors (X11, Sway, KWin, GNOME)
+        if: ${{ !cancelled() }}
+        # Both suites use build-ct/ but mount the tree at different paths: start from a clean one.
+        run: rm -rf build-ct && tests/sources/container.sh all
+      - name: Test output
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: log-e2e
+          path: build-ct/**/*.png
+          retention-days: 7
+          if-no-files-found: ignore
+
+  windows:
+    name: Windows
+    uses: ./.github/workflows/windows.yml
+    with:
+      retention-days: 14

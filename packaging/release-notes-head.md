@@ -5,28 +5,32 @@ window. English and Ukrainian.
 
 | System | Install | Without installing |
 |---|---|---|
-| **Linux — KDE Plasma 6.3 on Wayland** (Debian 13) | `snowfall_@VERSION@_amd64.deb` | `Snowfall-@VERSION@-x86_64.AppImage` |
+| **Debian 13** | `snowfall_@VERSION@_amd64.deb` | `Snowfall-@VERSION@-x86_64.AppImage` (any Linux) |
+| **Ubuntu 26.04 LTS** | `snowfall_@VERSION@_ubuntu26.04_amd64.deb` | |
+| **Ubuntu 26.10** | `snowfall_@VERSION@_ubuntu26.10_amd64.deb` | |
+| **Fedora 45 / 44** | `snowfall-@VERSION@-1.fc45.x86_64.rpm` / `snowfall-@VERSION@-1.fc44.x86_64.rpm` | |
+| **openSUSE Tumbleweed** | `snowfall-@VERSION@-1.tw.x86_64.rpm` | |
+| **Arch Linux** | `snowfall-@VERSION@-1-x86_64.pkg.tar.zst` (also in the AUR: `snowfall`) | |
+| **Other Linux** (Ubuntu 24.04, Linux Mint, …) | | `Snowfall-@VERSION@-x86_64.AppImage` |
 | **Windows 10 / 11** (64-bit) | `Snowfall-@VERSION@-windows-setup.exe` | `Snowfall-@VERSION@-windows-portable.zip` |
 
-`SHA256SUMS` lists the checksums of all four files (`sha256sum -c SHA256SUMS`).
+`SHA256SUMS` lists the checksums of all files (`sha256sum -c --ignore-missing SHA256SUMS`).
 
 ### Before you download
 
-- **Linux packages work only with KDE Plasma 6.3 (KWin 6.3.6), as shipped by Debian 13.** Snowfall is a KWin effect,
-  and KWin accepts effects built for its exact version. Other distributions and Plasma versions are planned for
-  the next release; until then, build from source (see the README).
-- **Windows support is new (beta).** Tested on Windows 11 in a virtual machine; reports from real hardware,
-  several monitors and display scaling are very welcome.
+- **KDE Plasma:** the KWin effect, which draws the snow inside KWin, is built only for KWin 6.3 (Debian 13). The
+  other packages and the AppImage draw it with Snowfall's own overlay, on every desktop.
 - **The Windows files are not code-signed yet**, so SmartScreen may say *Windows protected your PC*:
   click **More info → Run anyway**.
 
 ### Install
 
-- **Debian 13 / KDE:** `sudo apt install ./snowfall_@VERSION@_amd64.deb`, then `snowfall on`.
-  Add the ❄ button: right-click the panel → *Add or Manage Widgets…* → **Snowfall**.
-- **AppImage:** `chmod +x Snowfall-@VERSION@-x86_64.AppImage && ./Snowfall-@VERSION@-x86_64.AppImage install-user`,
-  then log out and back in once.
+- **Debian / Ubuntu:** `sudo apt install ./snowfall_….deb`, then `snowfall on`.
+- **Fedora:** `sudo dnf install ./snowfall-….rpm` · **openSUSE:** `sudo zypper install --allow-unsigned-rpm ./snowfall-….rpm`
+  · **Arch:** `sudo pacman -U ./snowfall-….pkg.tar.zst`
+- **AppImage:** `chmod +x Snowfall-@VERSION@-x86_64.AppImage && ./Snowfall-@VERSION@-x86_64.AppImage install-user`.
+- **KDE Plasma:** add the ❄ button: right-click the panel → *Add or Manage Widgets…* → **Snowfall**.
 - **Windows:** run the installer (no administrator rights needed), or unpack the zip and run `snowfall.exe`.
 
-From this version on, Snowfall checks for updates once a day and installs them with one click
-(Windows installer and Linux `.deb`).
+Snowfall checks for updates once a day (it can be turned off in the settings) and installs them with one click where
+the package allows it.

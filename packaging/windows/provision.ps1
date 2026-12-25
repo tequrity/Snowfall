@@ -1,11 +1,13 @@
 ﻿# Snowfall build tools in the Windows VM (run by `./snowfall.sh build windows`, safe to run again).
 # The installers are downloaded and checked (sha256) on the host and copied to C:\snowfall-tools\dl first.
 # Everything goes to C:\snowfall-tools; nothing else in the VM is changed or removed.
-param([string]$QtVersion = '6.10.3', [string]$InnoVersion = '7.1.1')
+# GitHub Actions (.github/workflows/windows.yml) passes its own folders: -Tools <dir> -Downloads <dir>.
+param([string]$QtVersion = '6.10.3', [string]$InnoVersion = '7.1.1', [string]$Tools = 'C:\snowfall-tools',
+      [string]$Downloads = '')
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
-$tools = 'C:\snowfall-tools'
-$dl = "$tools\dl"
+$tools = $Tools
+$dl = if ($Downloads) { $Downloads } else { "$tools\dl" }
 
 $qt = "$tools\Qt\$QtVersion\msvc2022_64"
 if (-not (Test-Path "$qt\bin\windeployqt.exe")) {
