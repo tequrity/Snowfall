@@ -422,6 +422,8 @@ build_windows() {
   if [[ $e2e == e2e ]]; then
     say "Перевірка у Windows: встановлення, сніг на вікні, струшування, команди, видалення, портативна"
     "$ROOT/tests/windows/e2e.sh" "$BUILD/windows-e2e" || { winvm_down "$started"; die "перевірка у Windows не пройшла"; }
+    say "Оновлення з опублікованого випуску у Windows: налаштування, автозапуск, відмова старішій версії, портативна"
+    "$ROOT/tests/windows/upgrade-release.sh" || { winvm_down "$started"; die "оновлення з опублікованого випуску у Windows не пройшло"; }
   fi
   winvm_down "$started"
   say "Готово: $OUT/Snowfall-$VERSION-windows-setup.exe, $OUT/Snowfall-$VERSION-windows-portable.zip"
