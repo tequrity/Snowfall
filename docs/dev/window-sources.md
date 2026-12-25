@@ -9,7 +9,7 @@ with their available area, `valid` once the first complete picture arrived.
 |---|---|---|---|---|
 | `kwin` | Plasma 5.27 / 6.x, Wayland and X11, when the Snowfall KWin effect cannot be used | KWin script `kwin-windows.js` loaded over D-Bus, pushes JSON to `org.tequrity.snowfall.Windows /Windows update(s)` | KWin 6.3.6 (`kwin_wayland --virtual`; also three outputs at 100/150/125 % with a negative offset) | Plasma 5 API (script run in `QJSEngine` against a mocked `workspace`) |
 | `sway` | Sway, i3 | IPC socket `$SWAYSOCK` / `$I3SOCK`: `get_tree`, `get_workspaces`, `get_outputs`, subscribe to window/workspace/output | sway 1.10 headless (also three outputs at 100/150/125 %, negative offset, stacked) | i3 (same protocol; untested live) |
-| `hyprland` | Hyprland | `.socket.sock` (`j/clients`, `j/monitors`, `j/activewindow`), events on `.socket2.sock` | — (not in Debian 13) | recorded-style JSON + fake sockets |
+| `hyprland` | Hyprland | `.socket.sock` (`j/clients`, `j/monitors`, `j/activewindow`), events on `.socket2.sock` | Hyprland 0.57.2 in a QEMU guest (Arch image, below), three monitors at 100/125/150 % | Hyprland before 0.40 (`/tmp/hypr`), old bool `fullscreen`, special workspaces, groups (hand-written JSON + fake sockets) |
 | `gnome` | GNOME Shell 45–50, Wayland and X11 | companion extension `gnome-extension/snowfall@tequrity.github.io` on the session bus | GNOME Shell 48.7 headless | GNOME 45–47, 49, 50 (extension run in `QJSEngine` against a mocked shell) |
 | `x11` | EWMH window managers: Xfce, Cinnamon, MATE, LXQt, Budgie, Plasma X11, i3, Openbox, … | own xcb connection: `_NET_CLIENT_LIST_STACKING`, `_NET_FRAME_EXTENTS`, `_GTK_FRAME_EXTENTS`, struts, RandR 1.5 monitors | xfwm4 and openbox on Xvfb; three RandR monitors of different sizes on sway's Xwayland | struts per monitor, CSD shadows, workarea fallback (fake X server) |
 | `none` | anything else | `QGuiApplication::screens()` only, `knowsWindows() == false` | used as fallback in the GNOME test | — |
@@ -97,11 +97,13 @@ is unavailable and detection falls back (to `none` on Wayland: snow and ground, 
 ## Tests
 
 - Unit: `test_windowsources` (ctest) — parsers on recorded sway JSON (`tests/sources/fixtures/sway-*.json`, recorded
-  by `RECORD_FIXTURES=1 tests/sources/container.sh sway`), hand-written Hyprland/GNOME JSON in the real formats, a fake
+  by `RECORD_FIXTURES=1 tests/sources/container.sh sway`), recorded Hyprland 0.57.2 JSON
+  (`hyprland-live-*.json`, `RECORD_FIXTURES=1 tests/sources/container.sh hyprland`), hand-written Hyprland/GNOME JSON
+  in the real formats (older versions, special workspaces, groups), a fake
   X server, the KWin script (Plasma 5 and 6 mocks) and the GNOME extension (mocked `global`, `Meta`, `Gio`, `GLib`) in
   `QJSEngine`, fake Sway/Hyprland sockets, the GNOME installer with a fake command runner, detection rules, thread
   safety. It runs with `DBUS_SESSION_BUS_ADDRESS` pointing nowhere, so it can never reach a desktop's KWin or Shell.
-- Live compositors, never the host desktop: `tests/sources/container.sh [x11|sway|kwin|gnome|all]` runs each script
+- Live compositors, never the host desktop: `tests/sources/container.sh [x11|sway|kwin|gnome|hyprland|all]` runs each script
   in `snowfall-dev:debian13-b` (built from `tests/sources/dev-image.Dockerfile` when missing) with the worktree
   mounted, private `XDG_RUNTIME_DIR`, private D-Bus, and no inherited `DISPLAY` / `WAYLAND_DISPLAY`. Each script
   prints `ok:` / `FAIL:` and takes a few seconds. `tests/sources/dump-windows` prints what a source sees as JSON.
@@ -109,3 +111,14 @@ is unavailable and detection falls back (to `none` on Wayland: snow and ground, 
   dbus-daemon and GNOME Shell need it); `kwin_wayland` has file capabilities that a container refuses to exec (a
   plain copy is run); GNOME Shell needs a system bus (an empty private one) and cannot start Xwayland (`--no-x11`);
   dconf is D-Bus activated, so `XDG_CONFIG_HOME` is set before the private bus starts.
+- Hyprland cannot run in a plain container: Aquamarine always needs a GBM allocator from a DRM device, and its
+  headless backend has none (`Cannot open backend: no allocator available`, also with `HYPRLAND_HEADLESS_ONLY`).
+  `tests/vm/hyprland.sh` therefore builds in `snowfall-dev:hypr` (`packaging/ci/arch-hypr-dev.Dockerfile`: Arch at a
+  fixed Arch Linux Archive date, Hyprland 0.57.2, its own kernel and a 9p initramfs) into `build-hypr/` and
+  `tests/vm/boot.sh` boots that image's root file system read-only as a QEMU guest (KVM when `/dev/kvm` is usable)
+  with a virtio GPU: KMS for Hyprland's DRM backend, Mesa's llvmpipe renders, seatd hands out the device. The source
+  tree is shared read-write at the same path, the guest has no network, boots in a few seconds and powers off after the
+  script. `tests/sources/hyprland.sh` adds headless outputs next to the GPU's `Virtual-1` with `hyprctl output create
+  headless` (monitor rules in the Lua config give them scale and position). Hyprland 0.57 configs are Lua
+  (`hl.monitor`, `hl.window_rule`) and `hyprctl dispatch` takes Lua (`hl.dsp.…`); the JSON of `j/clients` /
+  `j/monitors` is unchanged. Frames are Hyprland's `at`/`size`, which exclude the border (2 px here).

@@ -42,7 +42,9 @@ usage() {
   ./snowfall.sh dev                       вкладений KWin у вікні з ефектом із build/ + вікно налаштувань
   ./snowfall.sh test [--nested|--overlay|windows|packages [назва…]]
                                           юніт-тести; --nested — ще й смоук-тест у вкладеному KWin;
-                                          --overlay [x11|sway|kwin] — рушій-оверлей у контейнері (Docker);
+                                          --overlay [x11|sway|kwin|multimon-x11|multimon-sway|multimon-kwin|hyprland]
+                                            — рушій-оверлей у контейнері (Docker); hyprland — у віртуальній
+                                            машині QEMU в контейнері (потрібен /dev/kvm, інакше повільно);
                                           windows — збірка, тести й перевірка інсталятора у віртуальній Windows;
                                           packages — встановлення пакетів із builds/ у чистих контейнерах
   ./snowfall.sh screenshots               перезняти скріни для README і посібника (docs/guides/img, англійською)
@@ -447,7 +449,7 @@ cmd_test() {
   if [[ ${1:-} == packages ]]; then shift; cmd_test_packages "$@"; return; fi
   if [[ ${1:-} == --overlay ]]; then
     shift
-    say "Рушій-оверлей: наскрізні тести в контейнері (Xvfb + xfwm4, безголовий Sway, KWin --virtual)"
+    say "Рушій-оверлей: наскрізні тести в контейнері (Xvfb + xfwm4, безголовий Sway, KWin --virtual, кілька моніторів, Hyprland у QEMU)"
     "$ROOT/tests/overlay/run.sh" "$@" || die "тести рушія-оверлею не пройшли"
     return
   fi

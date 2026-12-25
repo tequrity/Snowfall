@@ -108,6 +108,11 @@ Not yet measured on a real GPU. Known cost: every frame redraws and presents who
   (`--virtual --output-count 3` makes equal outputs side by side). X11 runs on the rootless Xwayland of a headless
   sway, whose outputs become RandR monitors (Xvfb keeps one monitor and ignores `xrandr --setmonitor`), with
   `QT_SCREEN_SCALE_FACTORS` per monitor to exercise `compositorGeometry()`'s device-pixel mapping.
+- Hyprland (`./snowfall.sh test --overlay hyprland`, also in the default run): tests/overlay/hyprland.sh in the QEMU
+  guest of tests/vm/ (see docs/dev/window-sources.md, Tests): overlay chosen, layer-shell surface (checked with
+  `hyprctl layers`), hyprland source, ground at the output's bottom, flakes in a `grim` screenshot, drift on a
+  floating window, shake, then a 125 % monitor at a negative offset and a 150 % one below `Virtual-1` added while
+  snowing: a ground at each monitor's bottom edge, a drift on the window moved to the 125 % monitor, flakes on both.
 - `snowfall stats` carries, per `ground` entry, the screen rectangle (`x`, `y`, `w`, `h`) and the snow on it
   (`volume`), and a `surfaces` list (rectangle, `dpr`, `visible`), all in simulation coordinates.
 - `kwin_wayland` is copied before running in the container: its file capability (cap_sys_nice) cannot be granted
