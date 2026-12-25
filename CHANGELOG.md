@@ -43,6 +43,9 @@ All notable changes to Snowfall. Versions follow [semver](https://semver.org/).
   (`./snowfall.sh test soak`, `./snowfall.sh test perf`, see `docs/dev/testing.md`).
 - Fixed: *Shake all* left about two thirds of the snow on the windows: the snow thrown up fell back onto the same
   window. Shaken snow now falls down in front of the window it came off.
+- Fixed: updating the Windows installer (also from inside the app) switched *Start with Windows* back on after you
+  had turned it off.
+- Fixed: after the AppImage updated itself, *Start Snowfall at login* still pointed at the old, deleted file.
 - What to do differently: after updating from 1.4.x run `snowfall restart` once (the update button does it for
   you). On GNOME, install the extension from the settings window to get drifts on windows.
 

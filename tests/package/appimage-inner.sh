@@ -68,14 +68,10 @@ grep -q "^Exec=\"$new\"" "$HOME/.local/share/applications/org.tequrity.snowfall.
 grep -q "^#version $VERSION$" "$HOME/.local/share/snowfall/install-manifest" || fail "install manifest not of $VERSION"
 ok "install-user${PREV_VERSION:+ over $PREV_VERSION}: command, menu entry and manifest of $VERSION"
 values_kept "install-user${PREV_VERSION:+ over $PREV_VERSION}"
-exec_target=$(sed -n 's/^Exec=\(.*\) daemon --background$/\1/p' "$autostart")
-if [[ -x $exec_target ]]; then
-  ok "autostart entry starts an existing AppImage"
-else
-  # Known: the autostart entry keeps the path of the AppImage it was switched on from; the in-app updater deletes
-  # that file (src/app/updater.cpp replaceAppImage) and install-user does not refresh the entry.
-  note "KNOWN BUG: after the update the autostart entry still starts the deleted $exec_target (in src/app, not packaging)"
-fi
+exec_target=$(sed -n 's/^Exec="\{0,1\}\(.*[^"]\)"\{0,1\} daemon --background$/\1/p' "$autostart")
+# The entry named the AppImage it was switched on from, which the update replaced: install-user re-points it.
+[[ $exec_target == "$new" && -x $exec_target ]] && ok "autostart entry starts the new AppImage" \
+  || fail "after the update the autostart entry starts '$exec_target', not $new"
 
 QT_QPA_PLATFORM=offscreen "$new" uninstall-user >/tmp/iu.log 2>&1 || { cat /tmp/iu.log; fail "uninstall-user"; }
 [[ ! -e $HOME/.local/bin/snowfall && ! -e $HOME/.local/share/applications/org.tequrity.snowfall.desktop ]] \

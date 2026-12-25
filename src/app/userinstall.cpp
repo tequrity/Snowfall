@@ -1,4 +1,5 @@
 #include "userinstall.h"
+#include "autostart.h"
 #include "i18n.h"
 
 #include <QDir>
@@ -255,6 +256,11 @@ bool UserInstall::install(QString *error)
     if (!writeManifest(created, error)) {
         rollback();
         return false;
+    }
+    // "Start at login" names the AppImage file it was switched on from; an update replaces that file under the new
+    // version's name, so point the entry at this one (the person's choice stays as it was).
+    if (Autostart::isEnabled()) {
+        Autostart::setEnabled(true);
     }
     return true;
 }
