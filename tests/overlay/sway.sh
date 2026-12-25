@@ -66,4 +66,60 @@ else
 fi
 "$SF" off 2>/dev/null; sleep 0.8
 "$SF" status >/dev/null; [[ $? == 1 ]] && ok "off: status says off" || fail "status after off"
+
+# The IPC socket appears after the daemon started, and drops every connection later (a window manager restarting
+# in place on the same socket, like `i3-msg restart`): a proxy in front of sway's socket plays both parts.
+PROXY="$RUNTIME/ipc-proxy.sock"
+REAL_SWAYSOCK=$SWAYSOCK
+start_proxy() { python3 "$OVERLAY_HERE/ipcproxy.py" "$PROXY" "$REAL_SWAYSOCK" >>"$WORK/proxy.log" 2>&1 & PROXY_PID=$!; wait_for 5 test -S "$PROXY"; }
+export SWAYSOCK=$PROXY
+"$SF" on 2>>"$WORK/on.log" || fail "snowfall on (late IPC): $(cat "$WORK/on.log")"
+SOURCE=$(source_name)
+[[ $SOURCE == none ]] && ok "late IPC: screens only (none) while the socket is missing" || fail "late IPC: window source $SOURCE before the socket exists"
+start_proxy
+on_sway() { [[ $(status_field windowSource) == sway && $(field 'd["knowsWindows"]') == True ]]; }
+wait_for 20 on_sway && ok "late IPC: switched to the sway source once the socket is there" || fail "late IPC: still $(status_field windowSource): $(field 'd["windowSourceLog"]')"
+kill "$PROXY_PID"; wait "$PROXY_PID" 2>/dev/null
+sleep 1
+start_proxy
+foot --title after >/dev/null 2>&1 &
+wait_for 10 sh -c 'swaymsg -t get_tree | grep -q "\"after\""'
+swaymsg '[title="^after$"] floating enable, resize set 400 300, move position 80 250' >/dev/null
+drift_on_after() { check "$(field 'sum(w["volume"] for w in d["windows"] if w["caption"]=="after")' || echo 0) > 0"; }
+wait_for 25 drift_on_after && ok "IPC dropped and back: a window opened afterwards collects snow" || fail "IPC dropped: no drift on the new window: $(stats)"
+[[ $(status_field windowSource) == sway ]] && ok "IPC dropped and back: still the sway source" || fail "IPC dropped: window source $(status_field windowSource)"
+"$SF" quit 2>/dev/null; sleep 0.5
+kill "$PROXY_PID" 2>/dev/null
+export SWAYSOCK=$REAL_SWAYSOCK
+
+# The compositor goes away under a running daemon: the daemon ends instead of hanging on (its session is gone).
+"$SF" on 2>/dev/null
+swaymsg exit >/dev/null 2>&1; wait $SWAY 2>/dev/null
+daemon_gone() { ! pgrep -f "$SF daemon" >/dev/null; }
+wait_for 10 daemon_gone && ok "compositor exited: the daemon ended too" || { fail "daemon still running without its compositor"; pkill -f "$SF daemon"; }
+
+# Started at login before the compositor (autostart): the daemon waits for the display, then draws.
+WAYLAND_NAME=$WAYLAND_DISPLAY
+LATE_SOCK="$RUNTIME/sway-late.sock"
+SWAYSOCK=$LATE_SOCK "$SF" daemon --background >"$WORK/daemon-early.log" 2>&1 &
+EARLY=$!
+sleep 2
+kill -0 $EARLY 2>/dev/null && ok "before the compositor: the daemon waits for the display" || fail "daemon gave up at once: $(cat "$WORK/daemon-early.log")"
+sway -c "$WORK/sway.conf" >"$WORK/sway-2.log" 2>&1 &
+SWAY=$!
+wait_for 15 sh -c 'ls "$XDG_RUNTIME_DIR"/sway-ipc.* >/dev/null 2>&1' || fail "sway (second start) did not come up"
+ln -sf "$(ls "$XDG_RUNTIME_DIR"/sway-ipc.* | head -1)" "$LATE_SOCK"
+[[ -S "$XDG_RUNTIME_DIR/$WAYLAND_NAME" ]] || note "sway took another display name: $(ls "$XDG_RUNTIME_DIR" | grep wayland)"
+up_on_sway() { [[ $(status_field surface) == layershell && $(status_field windowSource) == sway ]]; }
+wait_for 20 up_on_sway && ok "compositor started after the daemon: layer shell and sway source" || fail "late compositor: $("$SF" status --json 2>&1) $(cat "$WORK/daemon-early.log")"
+"$SF" quit 2>/dev/null; sleep 0.5
+swaymsg -s "$LATE_SOCK" exit >/dev/null 2>&1; wait $SWAY 2>/dev/null
+
+# No compositor at all: a clear message and an error exit code, not a Qt abort with a core dump.
+START=$(date +%s)
+SNOWFALL_DISPLAY_WAIT=2 "$SF" daemon --background >"$WORK/daemon-none.log" 2>&1
+RC=$?
+[[ $RC == 2 ]] && ok "no compositor: the daemon exits with code 2 after waiting" || fail "no compositor: exit code $RC: $(cat "$WORK/daemon-none.log")"
+grep -q "Cannot connect to the display" "$WORK/daemon-none.log" && ok "no compositor: the reason is printed" || fail "no compositor: no reason: $(cat "$WORK/daemon-none.log")"
+check "$(date +%s) - $START < 10" || fail "no compositor: waited too long"
 finish

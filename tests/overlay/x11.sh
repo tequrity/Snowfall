@@ -87,6 +87,27 @@ run() {
   wait_for 10 sh -c 'xprop -root _NET_SUPPORTING_WM_CHECK | grep -q window' || fail "xfwm4 (late) did not start"
   knows_windows() { [[ $(field 'd["knowsWindows"]') == True ]]; }
   wait_for 10 knows_windows && ok "late WM: windows known once the WM is up" || fail "late WM: still no windows: $(stats)"
+  drift_on_target() { check "$(field 'sum(w["volume"] for w in d["windows"] if w["caption"]=="target")' || echo 0) > 0"; }
+  wait_for 25 drift_on_target && ok "late WM: snow settles on the window" || fail "late WM: no drift on the window: $(stats)"
+
+  # The window manager replaced by another one while snowing (xfwm4 -> openbox -> xfwm4): same daemon, windows
+  # still known, snow still settles on the window at its new place.
+  wm_is() { xprop -id "$(xprop -root _NET_SUPPORTING_WM_CHECK | awk '{print $NF}')" _NET_WM_NAME 2>/dev/null | grep -qi "$1"; }
+  local pid
+  pid=$(pgrep -f "$SF daemon")
+  replaced() { # replaced <name> <x> <wm command...>
+    local name=$1 x=$2; shift 2
+    "$@" --replace >"$WORK/replace-$name.log" 2>&1 &
+    wait_for 10 wm_is "$name" || { fail "replace: $name did not take over"; return; }
+    sleep 1
+    xdotool windowmove "$WIN" "$x" 240
+    "$SF" clear
+    wait_for 10 knows_windows && ok "replaced by $name: windows still known" || fail "replaced by $name: windows unknown: $(stats)"
+    wait_for 25 drift_on_target && ok "replaced by $name: snow settles on the moved window" || fail "replaced by $name: no drift: $(stats)"
+  }
+  replaced openbox 300 openbox
+  replaced xfwm4 640 xfwm4 --compositor=on --sm-client-disable
+  [[ $(pgrep -f "$SF daemon") == "$pid" ]] && ok "replace: the same daemon kept running" || fail "replace: the daemon was restarted or died"
   "$SF" quit 2>/dev/null; sleep 0.5
   pkill -x xfwm4
 }

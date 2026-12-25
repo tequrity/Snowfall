@@ -4,6 +4,7 @@
 #include "desktopmodel.h"
 #include "glrenderer.h"
 #include "simulation.h"
+#include "supervisor.h"
 #include "surface.h"
 #include "windowsource.h"
 
@@ -63,7 +64,8 @@ bool openGlWorks(QString *error, bool *software)
 }
 
 // Finds and runs the window source on its own thread: start() may block for seconds (KWin script, GNOME Shell),
-// and sway/hyprland refreshes are synchronous socket calls. The sources' snapshot() is thread-safe.
+// and sway/hyprland refreshes are synchronous socket calls. The sources' snapshot() is thread-safe. The supervisor
+// switches to a better source when the session's compositor service comes up after us (login autostart).
 class SourceThread : public QThread
 {
 public:
@@ -75,36 +77,34 @@ public:
     std::shared_ptr<WindowSource> source() const
     {
         std::lock_guard lock(m_mutex);
-        return m_source;
+        return m_supervisor ? m_supervisor->source() : nullptr;
     }
     QStringList log() const
     {
         std::lock_guard lock(m_mutex);
-        return m_log;
+        return m_supervisor ? m_supervisor->log() : QStringList();
     }
 
 protected:
     void run() override
     {
-        QStringList log;
-        std::shared_ptr<WindowSource> source(detectWindowSource(&log));
+        auto supervisor = std::make_unique<SourceSupervisor>();
+        supervisor->start();
         {
             std::lock_guard lock(m_mutex);
-            m_source = source;
-            m_log = log;
+            m_supervisor = supervisor.get();
         }
         exec();
         {
             std::lock_guard lock(m_mutex);
-            m_source.reset();
+            m_supervisor = nullptr;
         }
-        source.reset(); // destroyed on the thread that owns its sockets and timers
+        supervisor.reset(); // the sources are destroyed on the thread that owns their sockets and timers
     }
 
 private:
     mutable std::mutex m_mutex;
-    std::shared_ptr<WindowSource> m_source;
-    QStringList m_log;
+    SourceSupervisor *m_supervisor = nullptr;
 };
 
 DesktopSnapshot screensOnly()
@@ -140,6 +140,7 @@ struct Engine::Impl {
     int frameIntervalMs = 16;
     bool canShow = true;
     bool software = false;
+    bool sourcePicture = false; // the last frame used the window source's picture (not just Qt's screens)
     QString problem;
     QString statsJson;
     QList<QMetaObject::Connection> screenConnections;
@@ -158,14 +159,15 @@ struct Engine::Impl {
     void frame()
     {
         const qint64 now = clock.elapsed();
-        if (!source && sources) {
-            source = sources->source();
+        if (sources) {
+            source = sources->source(); // may change once: "none" until the session's real source is ready
         }
         // "none" knows only the screens: take them from Qt in the overlay's own coordinates (X11 device pixels).
         const bool knows = source && source->name() != QLatin1String("none");
         DesktopSnapshot snap = knows ? source->snapshot() : DesktopSnapshot{};
-        if (!snap.valid || snap.screens.empty()) {
-            snap = screensOnly(); // no source yet, or no first picture yet
+        sourcePicture = snap.valid && !snap.screens.empty();
+        if (!sourcePicture) {
+            snap = screensOnly(); // no source yet, no first picture yet, or the compositor stopped telling
         } else {
             for (std::uint64_t id : tracker.update(snap)) {
                 sim->removeWindow(id); // closed: its snow falls down
@@ -290,7 +292,7 @@ struct Engine::Impl {
             {QStringLiteral("renderer"), software ? QStringLiteral("software") : QStringLiteral("gpu")},
             {QStringLiteral("surface"), policy ? policy->name() : QString()},
             {QStringLiteral("windowSource"), source ? source->name() : QString()},
-            {QStringLiteral("knowsWindows"), source && source->knowsWindows()},
+            {QStringLiteral("knowsWindows"), source && source->knowsWindows() && sourcePicture},
             {QStringLiteral("windowSourceLog"), QJsonArray::fromStringList(sources ? sources->log() : QStringList())},
             {QStringLiteral("scale"), scale},
         };

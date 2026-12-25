@@ -37,4 +37,8 @@ From then on snow piles up on windows too. The extension only tells Snowfall whe
   (*Snowfall* in the application menu) or `snowfall toggle`.
 - **Snow only on the ground in GNOME** after installing the extension — you have not logged out and in yet, or
   user extensions are switched off in the *Extensions* app.
+- **Snow only on the ground for a few seconds after you log in**, or after the desktop restarted — normal: Snowfall
+  waits for the desktop to tell it where the windows are and picks them up by itself, no need to restart it. In
+  GNOME, while the Snowfall extension is switched off in the *Extensions* app, snow lies only on the ground; it
+  settles on windows again as soon as you switch the extension back on.
 - **Snow stopped after an update** — run `snowfall restart`.

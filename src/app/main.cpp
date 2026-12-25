@@ -365,6 +365,23 @@ void attachConsole()
 // `snowfall daemon`: the process that draws the snow on desktops without the KWin effect.
 static int runDaemon(int argc, char **argv, bool background)
 {
+    // Without a reachable display Qt aborts (a core dump and "reinstalling may fix this"). Started at login
+    // (--background), the compositor may still be coming up: wait for it a while, then give up with a clear reason
+    // and an error exit code, so the session's autostart or a service manager can try again.
+    const int waitS = qEnvironmentVariableIsSet("SNOWFALL_DISPLAY_WAIT") ? qEnvironmentVariableIntValue("SNOWFALL_DISPLAY_WAIT")
+                                                                         : (background ? 30 : 0);
+    QString displayProblem = Linux::overlayDisplayProblem();
+    for (int i = 0; !displayProblem.isEmpty() && i < waitS * 4; ++i) {
+        QThread::msleep(250);
+        displayProblem = Linux::overlayDisplayProblem();
+    }
+    if (!displayProblem.isEmpty()) {
+        QCoreApplication probe(argc, argv);
+        probe.setApplicationName(QStringLiteral("snowfall"));
+        applyStoredLanguage();
+        err() << Linux::overlayDisplayProblem() << Qt::endl;
+        return Error;
+    }
     // The Qt platform has to be chosen before Qt starts: GNOME (Mutter has no layer shell) needs X11 via XWayland.
     QStringList log;
     const QString platform = Linux::chooseOverlayPlatform(&log);

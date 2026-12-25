@@ -19,7 +19,11 @@ All notable changes to Snowfall. Versions follow [semver](https://semver.org/).
   password prompt), updates the AppImage in place, and with *Install updates automatically when no password is
   needed* installs updates by itself where that needs no password.
 - **Start Snowfall at login** in the settings window (Linux and Windows).
-- Fixed: on X11, if the window manager started after Snowfall (common at login), snow never settled on windows.
+- Fixed: if the desktop was not ready yet when Snowfall started at login (the X11 window manager, KWin, Sway or the
+  GNOME extension), snow never settled on windows. Snowfall now keeps looking and switches over as soon as the
+  desktop is up; it also follows KWin and Sway restarts and the GNOME extension being switched off and on.
+- Fixed: started with no display at all, the background process crashed; it now waits up to 30 seconds and then
+  exits with a clear message.
 - Fixed: with monitors stacked one above the other, the lower screen got only about a third of the snow (the
   flakes landed on the ground of the screen above).
 - `snowfall stats` also shows each screen's area and snow, and the overlay's surfaces.

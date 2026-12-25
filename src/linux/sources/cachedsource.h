@@ -24,6 +24,10 @@ public:
     static constexpr int FastMs = 33, SlowMs = 250, CalmAfterMs = 1000;
     explicit AdaptivePoll(QObject *parent);
     void start();
+    void stop()
+    {
+        m_timer.stop();
+    }
     /// Report the result of a refresh.
     void observed(bool changed);
     int interval() const

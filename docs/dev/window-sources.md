@@ -30,6 +30,34 @@ every attempt is one line in `log` (shown by `snowfall stats` / the daemon journ
 
 Detection does not decide between the KWin *effect* and the overlay: the app does that before it starts the engine.
 
+The engine does not call `detectWindowSource()` directly but runs a `SourceSupervisor` (`supervisor.cpp`): detection
+once, and if that had to settle for `none` although the order names a better source, those sources are tried again
+after 1, 2, 4, 8 and then every 10 s until one starts (see below). `tests/sources/dump-windows` uses the same
+supervisor.
+
+## Startup order and restarts
+
+At login the session starts autostart entries while the desktop is still coming up, and desktops restart parts of
+themselves while snowfall runs. What snowfall does in each case, and why:
+
+| Situation | Behaviour | Why |
+|---|---|---|
+| Snowfall is up before the compositor's service: KWin's D-Bus name, the GNOME extension, the Sway / i3 / Hyprland IPC socket | detection ends on `none` (snow on the ground only); the supervisor retries the better sources with a growing interval and switches to the first that starts. Each new failure reason is logged once | the race lasts seconds; polling a missing D-Bus name or socket is cheap; no restart of snowfall needed |
+| Same, on X11 (Xfce, Plasma X11, …): the window manager starts after snowfall | `x11` starts as soon as the display opens and reads the EWMH lists once the WM publishes them; no supervisor retry, `x11` counts as working | root property changes announce the WM |
+| X11 window manager replaced by another (`openbox --replace`, back to `xfwm4 --replace`) | `x11` follows: the new WM's lists and frames arrive through root property changes; while no WM publishes lists the last picture stays | the windows are the same X windows |
+| KWin restarts (`kwin_x11 --replace`, a crash, `kwin_wayland_wrapper` starting a new `kwin_wayland`) or the script is unloaded behind our back | the `kwin` source watches the owner of `org.kde.KWin` and loads its script into the new KWin; a watchdog also reloads it when the 1 s heartbeat has been silent for 3 s and KWin says it is not loaded. The last picture stays meanwhile | the script lives inside KWin and dies with it |
+| GNOME extension disabled, or GNOME Shell restarts (X11) / crashes | the `gnome` source drops its picture at once (screens only, no drifts on frames that may move unseen) and asks `GetWindows()` as soon as the name has a new owner | the extension only signals changes, so a new owner would otherwise stay silent until something moves |
+| The extension is enabled while snowfall runs (it was known to the shell already) | picked up by the supervisor retry (from `none`) or the owner watcher (from `gnome`) | a newly *installed* extension still needs the next login on Wayland: the shell has to find it first |
+| Sway / i3 IPC connections drop (`i3-msg restart` re-execs on the same socket) | the `sway` source reconnects to the same path (250 ms, doubling to 4 s), re-subscribes and re-reads; the last picture stays meanwhile | i3 keeps the socket path; sway's path contains its pid, so a new sway is a new session anyway |
+| Hyprland restarts | requests open a new connection every poll, so the 4/s poll resumes by itself; the event socket is not reconnected | a Hyprland restart ends the Wayland session; not in Debian 13, only unit-tested |
+| The Wayland compositor exits | Qt ends the daemon ("The Wayland connection broke"); the next login's autostart starts it again | the session is gone |
+| The Wayland compositor restarts and keeps its socket (`kwin_wayland_wrapper`, with `QT_WAYLAND_RECONNECT=1` that Plasma sets) | the daemon reconnects, rebuilds its surfaces on the new outputs, and the `kwin` source loads its script into the new KWin | Plasma 6 recovers from KWin crashes this way |
+| No display can be reached when `snowfall daemon` starts | with `--background` (autostart) it waits up to 30 s (`SNOWFALL_DISPLAY_WAIT=<s>` overrides) for `WAYLAND_DISPLAY` / `DISPLAY` to accept a connection, without it gives up at once: then it prints why and exits with code 2 | Qt would abort with a core dump and a misleading "reinstall" hint; an endless wait would hide a broken session, and the session's autostart or a service manager can start it again |
+
+`snowfall stats` shows the result: `windowSource` is the source in use (it can change once, from `none`),
+`knowsWindows` is true only while the engine draws with that source's picture (false before the X11 WM is up, while
+the GNOME extension is off, or on `none`), and `windowSourceLog` lists every attempt.
+
 ## Threading contract for the engine
 
 - Create the source and call `start()` in a thread that runs a Qt event loop (the GUI thread is simplest). All
@@ -102,11 +130,19 @@ is unavailable and detection falls back (to `none` on Wayland: snow and ground, 
   in the real formats (older versions, special workspaces, groups), a fake
   X server, the KWin script (Plasma 5 and 6 mocks) and the GNOME extension (mocked `global`, `Meta`, `Gio`, `GLib`) in
   `QJSEngine`, fake Sway/Hyprland sockets, the GNOME installer with a fake command runner, detection rules, thread
-  safety. It runs with `DBUS_SESSION_BUS_ADDRESS` pointing nowhere, so it can never reach a desktop's KWin or Shell.
+  safety, and the restart cases: a fake sway that goes away and comes back on the same socket, a fake KWin and a
+  fake GNOME extension on a private `dbus-daemon` (KWin replaced by a new instance, the script unloaded, the
+  extension disabled and enabled), the supervisor switching from `none` once the session's source starts. It runs
+  with `DBUS_SESSION_BUS_ADDRESS` pointing nowhere, so it can never reach a desktop's KWin or Shell (the D-Bus cases
+  skip when no `dbus-daemon` is usable).
 - Live compositors, never the host desktop: `tests/sources/container.sh [x11|sway|kwin|gnome|hyprland|all]` runs each script
   in `snowfall-dev:debian13-b` (built from `tests/sources/dev-image.Dockerfile` when missing) with the worktree
   mounted, private `XDG_RUNTIME_DIR`, private D-Bus, and no inherited `DISPLAY` / `WAYLAND_DISPLAY`. Each script
-  prints `ok:` / `FAIL:` and takes a few seconds. `tests/sources/dump-windows` prints what a source sees as JSON.
+  prints `ok:` / `FAIL:` and takes a few seconds. `tests/sources/dump-windows` prints what a source sees as JSON
+  (after the first wait and after every `--then` step). Each script also covers the startup order and restarts of
+  its desktop: x11 — xfwm4 → openbox → xfwm4 replaced under a running source; sway — IPC socket appearing late, sway
+  restarted behind a fixed socket path; kwin — KWin killed and started again, KWin coming up after the source;
+  gnome — extension off (picture dropped), on after the start, GNOME Shell restarted.
 - Container quirks the scripts handle: no passwd entry for the host uid (a generated `/etc/passwd` is mounted —
   dbus-daemon and GNOME Shell need it); `kwin_wayland` has file capabilities that a container refuses to exec (a
   plain copy is run); GNOME Shell needs a system bus (an empty private one) and cannot start Xwayland (`--no-x11`);

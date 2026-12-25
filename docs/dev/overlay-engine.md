@@ -35,6 +35,13 @@ started again by `snowfall on`. Autostart: `~/.config/autostart/org.tequrity.sno
 settings window ("Start Snowfall at login", shown only with the overlay engine). On/off is remembered as
 `Enabled` in snowfallrc.
 
+Before Qt starts, the daemon checks that `WAYLAND_DISPLAY` or `DISPLAY` accepts a connection (Qt would abort with a
+core dump otherwise). With `--background` it waits up to 30 s for the compositor (`SNOWFALL_DISPLAY_WAIT=<seconds>`
+overrides), then exits with code 2 and the reason on stderr. When the Wayland compositor exits, Qt ends the daemon;
+when it restarts behind a kept socket (`kwin_wayland_wrapper`) and `QT_WAYLAND_RECONNECT=1` is set (Plasma does),
+the daemon reconnects and rebuilds its surfaces. The window source's own restarts: docs/dev/window-sources.md,
+"Startup order and restarts".
+
 ## Surfaces (src/linux/surface*.cpp, x11surface.cpp, layershellsurface.cpp)
 
 The Qt platform must be chosen before `QApplication` exists, so `chooseOverlayPlatform()` runs first:
@@ -70,8 +77,9 @@ compositor's frame callback allows (swap interval 0, so a slow output never bloc
 fullscreen window are unmapped (no overlay above games); with every screen hidden the timer slows to 250 ms.
 
 The window source is detected, started, run and destroyed on a `SourceThread` with its own event loop: KWin's and
-GNOME's `start()` can block for seconds, sway/Hyprland refreshes are synchronous socket calls. The engine only takes
-the mutex-protected `snapshot()` copy. While the thread is still detecting (`windowSource: "detecting"`) and for the
+GNOME's `start()` can block for seconds, sway/Hyprland refreshes are synchronous socket calls. The thread runs a
+`SourceSupervisor`, which may replace `none` by the session's real source once that comes up; the engine reads the
+current source every frame and only takes its mutex-protected `snapshot()` copy. While the thread is still detecting (`windowSource: "detecting"`) and for the
 `none` source, the screens come from `QGuiApplication` in the engine's own coordinates.
 
 ## Renderer (src/linux/glrenderer.cpp)
@@ -95,9 +103,12 @@ Not yet measured on a real GPU. Known cost: every frame redraws and presents who
 - `./snowfall.sh test --overlay [x11|sway|kwin|multimon-…]` → tests/overlay/run.sh: builds into `build-ct/` inside
   `snowfall-dev:debian13-a` (packaging/ci/debian13-dev-overlay.Dockerfile) and runs, each on a private D-Bus and
   runtime dir: Xvfb + xfwm4 (x11 surface, x11 source, drift, shake, click-through, no-compositor case with
-  openbox), headless Sway (layer shell, sway source, drift, shake, hot-plugged 200 % output), KWin `--virtual`
-  (overlay chosen without the effect, kwin source, drift; KWin composites with QPainter in the container, so the
-  surface is checked through a KWin script instead of a screenshot).
+  openbox, WM started after the daemon, xfwm4 → openbox → xfwm4 replaced while snowing), headless Sway (layer shell,
+  sway source, drift, shake, hot-plugged 200 % output, IPC socket appearing late and dropping, compositor exit ends
+  the daemon, daemon started before the compositor, no compositor at all), KWin `--virtual` (overlay chosen without
+  the effect, kwin source, drift, script unloaded behind our back, KWin crashing under `kwin_wayland_wrapper` with
+  the daemon reconnecting; KWin composites with QPainter in the container, so the surface is checked through a KWin
+  script instead of a screenshot).
 - Mixed monitors (`multimon-sway`, `multimon-kwin`, `multimon-x11`, also in the default run): three screens at 100 %,
   150 % and 125 %, one left of the origin (negative x) and lower, one stacked right below another. Each test asserts
   through `snowfall stats` that every screen has exactly one ground entry at its bottom edge across its whole width
