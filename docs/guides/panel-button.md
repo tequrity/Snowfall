@@ -1,0 +1,22 @@
+# Panel button ❄
+
+## What it is
+
+A small snowflake on the panel that turns the snow on and off.
+
+## What you can do
+
+- **Click** — snow on / off (bright icon = snowing, faded = off).
+- **Middle-click** — open the settings window.
+- **Right-click** — *Налаштування снігу…*, *Струсити сніг з вікон*, *Перезапустити (підхопити нову версію)*, *Прибрати весь сніг*.
+
+## How to add it
+
+1. Right-click the panel → <kbd>Add or Manage Widgets…</kbd> (<kbd>Додати віджети…</kbd>).
+2. Search for **Снігопад**.
+3. Drag it onto the panel.
+
+## If something goes wrong
+
+- **Icon stays faded and the tooltip says the effect is not installed** — install the `.deb`, or run the AppImage's
+  `install-user` and log out / in.

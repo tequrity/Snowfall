@@ -1,0 +1,16 @@
+{
+    "KPlugin": {
+        "Name": "Snowfall",
+        "Name[uk]": "Снігопад",
+        "Description": "Snow falls over the desktop, piles up on windows and is shaken off when you move them",
+        "Description[uk]": "Сніг падає на робочий стіл, налипає на вікна й струшується, коли їх рухати",
+        "Category": "Appearance",
+        "EnabledByDefault": false,
+        "License": "Proprietary",
+        "Version": "@SNOWFALL_VERSION@"
+    },
+    "X-KDE-Ordering": 95,
+    "org.kde.kwin.effect": {
+        "enabledByDefaultMethod": false
+    }
+}

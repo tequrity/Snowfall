@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Snowfall
+Name[uk]=Снігопад
+GenericName=Desktop snow
+GenericName[uk]=Сніг на робочому столі
+Comment=Snow on the desktop that piles up on windows
+Comment[uk]=Сніг на робочому столі, що налипає на вікна
+Exec=snowfall
+Icon=org.tequrity.snowfall
+Categories=Utility;Amusement;Qt;KDE;
+Keywords=snow;winter;christmas;сніг;зима;різдво;
+StartupNotify=false

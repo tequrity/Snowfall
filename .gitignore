@@ -1,0 +1,11 @@
+# build output
+build/
+builds/
+# editor files
+.idea/
+.vscode/
+*.swp
+# local, never committed
+.env
+secrets/
+*.local

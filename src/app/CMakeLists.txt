@@ -1,0 +1,10 @@
+add_library(snowfallui OBJECT effectcontrol.cpp userinstall.cpp settingswindow.cpp help/help.qrc)
+target_include_directories(snowfallui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(snowfallui PUBLIC snowfallcore Qt6::Widgets Qt6::DBus KF6::ConfigCore)
+
+add_executable(snowfall-app main.cpp)
+set_target_properties(snowfall-app PROPERTIES OUTPUT_NAME snowfall RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+target_link_libraries(snowfall-app PRIVATE snowfallui)
+install(TARGETS snowfall-app RUNTIME DESTINATION ${KDE_INSTALL_BINDIR})
+install(FILES org.tequrity.snowfall.desktop DESTINATION ${KDE_INSTALL_APPDIR})
+install(FILES ${CMAKE_SOURCE_DIR}/packaging/org.tequrity.snowfall.svg DESTINATION ${KDE_INSTALL_ICONDIR}/hicolor/scalable/apps)

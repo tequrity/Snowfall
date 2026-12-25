@@ -1,0 +1,41 @@
+cmake_minimum_required(VERSION 3.25)
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/VERSION" SNOWFALL_VERSION)
+string(STRIP "${SNOWFALL_VERSION}" SNOWFALL_VERSION)
+project(snowfall VERSION ${SNOWFALL_VERSION} LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_AUTOMOC ON)
+set(CMAKE_AUTORCC ON)
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+set(BUILD_SHARED_LIBS ON)
+
+find_package(ECM 6.0 REQUIRED NO_MODULE)
+list(APPEND CMAKE_MODULE_PATH ${ECM_MODULE_PATH})
+include(KDEInstallDirs)
+include(ECMQtDeclareLoggingCategory OPTIONAL)
+
+find_package(Qt6 6.6 REQUIRED COMPONENTS Core Gui Widgets DBus Test)
+find_package(KF6Config REQUIRED)
+
+option(SNOWFALL_BUILD_EFFECT "Build the KWin effect plugin" ON)
+option(SNOWFALL_BUILD_APP "Build the settings / control app" ON)
+option(BUILD_TESTING "Build tests" ON)
+
+add_compile_definitions(SNOWFALL_VERSION="${SNOWFALL_VERSION}")
+
+add_subdirectory(src/core)
+find_package(KF6CoreAddons REQUIRED)
+if(SNOWFALL_BUILD_EFFECT)
+    find_package(KWin REQUIRED)
+    add_subdirectory(src/effect)
+endif()
+if(SNOWFALL_BUILD_APP)
+    add_subdirectory(src/app)
+endif()
+if(BUILD_TESTING)
+    enable_testing()
+    add_subdirectory(tests)
+endif()
+
+install(DIRECTORY plasmoid/org.tequrity.snowfall DESTINATION ${KDE_INSTALL_DATADIR}/plasma/plasmoids)

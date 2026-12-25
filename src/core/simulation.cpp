@@ -1,0 +1,490 @@
+#include "simulation.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace Snowfall
+{
+
+namespace
+{
+struct Layer {
+    double share, rmin, rmax, speed, alpha;
+};
+// Far (small, slow, faint) -> near (big, fast, bright). Same look as the original prototype.
+constexpr Layer Layers[3] = {
+    {0.55, 0.8, 1.6, 35, 0.55},
+    {0.32, 1.6, 2.8, 65, 0.80},
+    {0.13, 2.8, 4.6, 110, 0.95},
+};
+constexpr double Gravity = 900.0;  // px/s^2 for loose snow
+constexpr int MaxLoose = 4000;
+constexpr double EdgeMargin = 40.0; // flakes spawn / wrap slightly outside the screens
+} // namespace
+
+Simulation::Simulation(unsigned seed)
+    : m_wind(seed ^ 0x9e3779b9u)
+    , m_rng(seed)
+{
+    configure(m_settings);
+}
+
+void Simulation::configure(const Settings &settings)
+{
+    const bool poolChanged = settings.density != m_settings.density || settings.flakeSize != m_settings.flakeSize
+        || settings.fallSpeed != m_settings.fallSpeed || m_flakes.empty();
+    m_settings = settings;
+    m_settings.sanitize();
+    m_wind.configure(m_settings.windStrength, m_settings.windGustiness, m_settings.windDirection);
+    if (!m_settings.groundEnabled) {
+        for (Drift &g : m_ground) {
+            g.clear();
+        }
+    }
+    if (poolChanged) {
+        rebuildPool();
+    }
+}
+
+namespace
+{
+double groundLeftOf(const ScreenInfo &s)
+{
+    return s.groundRight > s.groundLeft ? s.groundLeft : s.geometry.x;
+}
+double groundWidthOf(const ScreenInfo &s)
+{
+    return s.groundRight > s.groundLeft ? s.groundRight - s.groundLeft : s.geometry.w;
+}
+} // namespace
+
+void Simulation::setScreens(const std::vector<ScreenInfo> &screens)
+{
+    bool geometryChanged = screens.size() != m_screens.size();
+    for (size_t i = 0; !geometryChanged && i < screens.size(); ++i) {
+        geometryChanged = !(screens[i].geometry == m_screens[i].geometry);
+    }
+    // The ground surface may move (panel floats / unfloats) without the screens changing.
+    m_ground.resize(screens.size());
+    for (size_t i = 0; i < screens.size(); ++i) {
+        const bool moved = i >= m_screens.size() || groundLeftOf(screens[i]) != groundLeftOf(m_screens[i])
+            || groundWidthOf(screens[i]) != groundWidthOf(m_screens[i]);
+        if (moved) {
+            m_ground[i].resize(groundWidthOf(screens[i]));
+        }
+    }
+    m_screens = screens;
+    if (!geometryChanged) {
+        return;
+    }
+    if (!m_screens.empty()) {
+        m_unionLeft = m_screens.front().geometry.x;
+        m_unionRight = m_screens.front().geometry.right();
+        for (const ScreenInfo &s : m_screens) {
+            m_unionLeft = std::min(m_unionLeft, s.geometry.x);
+            m_unionRight = std::max(m_unionRight, s.geometry.right());
+        }
+    }
+    rebuildPool();
+}
+
+void Simulation::rebuildPool()
+{
+    // Keep loose snow (it belongs to drifts), rebuild the regular pool.
+    std::vector<Flake> loose;
+    for (const Flake &f : m_flakes) {
+        if (f.loose) {
+            loose.push_back(f);
+        }
+    }
+    m_flakes.clear();
+    for (int s = 0; s < static_cast<int>(m_screens.size()); ++s) {
+        const Rect &g = m_screens[s].geometry;
+        const int count = static_cast<int>(g.w * g.h / 1e6 * m_settings.density);
+        for (int i = 0; i < count; ++i) {
+            m_flakes.push_back(makeFlake(s, true));
+        }
+    }
+    m_poolSize = static_cast<int>(m_flakes.size());
+    m_flakes.insert(m_flakes.end(), loose.begin(), loose.end());
+}
+
+Flake Simulation::makeFlake(int screen, bool anywhere)
+{
+    std::uniform_real_distribution<double> u(0.0, 1.0);
+    Flake f;
+    // Pick a layer by share.
+    const double pick = u(m_rng);
+    double acc = 0;
+    f.layer = 2;
+    for (int l = 0; l < 3; ++l) {
+        acc += Layers[l].share;
+        if (pick < acc) {
+            f.layer = static_cast<std::uint8_t>(l);
+            break;
+        }
+    }
+    const Layer &L = Layers[f.layer];
+    const double k = u(m_rng);
+    f.r = (L.rmin + (L.rmax - L.rmin) * k) * m_settings.flakeSize;
+    f.terminalVy = L.speed * (0.75 + 0.5 * u(m_rng)) * (0.85 + 0.3 * k) * m_settings.fallSpeed;
+    f.vy = f.terminalVy;
+    const double depth = L.speed / 110.0;
+    f.swayAmp = static_cast<float>((6 + 16 * u(m_rng)) * depth);
+    f.swayFreq = static_cast<float>(0.4 + 0.9 * u(m_rng));
+    f.phase = static_cast<float>(2 * M_PI * u(m_rng));
+    f.alpha = static_cast<float>(L.alpha * (0.85 + 0.15 * u(m_rng)));
+    f.volume = static_cast<float>(M_PI * f.r * f.r * 0.9);
+    f.home = screen;
+    if (screen >= 0 && screen < static_cast<int>(m_screens.size())) {
+        const Rect &g = m_screens[screen].geometry;
+        f.x = g.x - EdgeMargin + u(m_rng) * (g.w + 2 * EdgeMargin);
+        f.y = anywhere ? g.y + (u(m_rng) * 2.0 - 1.0) * g.h : g.y - 10 - 50 * u(m_rng);
+    }
+    return f;
+}
+
+void Simulation::respawn(Flake &f)
+{
+    f = makeFlake(f.home, false);
+}
+
+void Simulation::spawnLoose(double gx, double gy, double volume, double vx, double vy)
+{
+    if (m_looseCount >= MaxLoose || volume <= 0) {
+        return;
+    }
+    std::uniform_real_distribution<double> u(0.0, 1.0);
+    Flake f = makeFlake(0, false);
+    f.loose = true;
+    f.layer = 1;
+    f.r = (1.4 + 1.6 * u(m_rng)) * m_settings.flakeSize;
+    f.alpha = 0.9f;
+    f.volume = static_cast<float>(volume);
+    f.x = gx + (u(m_rng) - 0.5) * 3.0;
+    f.y = gy - u(m_rng) * 3.0;
+    f.vx = vx * 0.7 + (u(m_rng) - 0.5) * 80.0;
+    f.vy = vy * 0.7 - 30.0 * u(m_rng);
+    f.terminalVy = (60 + 90 * u(m_rng)) * m_settings.fallSpeed;
+    f.swayAmp *= 0.5f;
+    // home: the screen under the point, so it is removed at the right bottom
+    for (int s = 0; s < static_cast<int>(m_screens.size()); ++s) {
+        if (m_screens[s].geometry.containsX(gx)) {
+            f.home = s;
+            break;
+        }
+    }
+    m_flakes.push_back(f);
+    ++m_looseCount;
+}
+
+void Simulation::spill(const std::vector<Spill> &spills, double originX, double originY, double vx, double vy)
+{
+    std::uniform_real_distribution<double> u(0.0, 1.0);
+    for (const Spill &s : spills) {
+        const double volume = s.height * Drift::ColumnWidth;
+        // One loose flake carries ~ the volume of a mid-size flake; small spills spawn probabilistically
+        // so the total amount of snow is conserved on average.
+        const double unit = M_PI * 2.0 * 2.0 * m_settings.flakeSize * m_settings.flakeSize;
+        double n = volume / unit;
+        int whole = static_cast<int>(n);
+        if (u(m_rng) < n - whole) {
+            ++whole;
+        }
+        whole = std::min(whole, 8);
+        for (int i = 0; i < whole; ++i) {
+            spawnLoose(originX + s.x, originY - s.height * u(m_rng), unit, vx, vy);
+        }
+    }
+}
+
+void Simulation::setWindows(const std::vector<WindowInfo> &windows)
+{
+    for (auto &[id, st] : m_windows) {
+        st.seen = false;
+    }
+    m_order.clear();
+    for (const WindowInfo &w : windows) {
+        auto it = m_windows.find(w.id);
+        if (it == m_windows.end()) {
+            WindowState st;
+            st.rect = w.rect;
+            st.drift = Drift(w.rect.w);
+            st.shake.reset(w.rect.x, w.rect.y);
+            it = m_windows.emplace(w.id, std::move(st)).first;
+        }
+        WindowState &st = it->second;
+        if (std::abs(st.rect.w - w.rect.w) > 0.5) {
+            const auto spills = st.drift.resize(w.rect.w);
+            spill(spills, w.rect.x, w.rect.y, 0, 0);
+        }
+        st.rect = w.rect;
+        st.seen = true;
+        st.collects = w.collects;
+        if (w.occludes || w.collects) {
+            m_order.push_back(w.id);
+        }
+    }
+    // Windows that are neither visible nor carrying snow are forgotten.
+    for (auto it = m_windows.begin(); it != m_windows.end();) {
+        if (!it->second.seen && it->second.drift.empty()) {
+            it = m_windows.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    computeVisibility();
+}
+
+void Simulation::computeVisibility()
+{
+    for (size_t i = 0; i < m_order.size(); ++i) {
+        WindowState &st = m_windows[m_order[i]];
+        st.visible.clear();
+        if (st.rect.w <= 0) {
+            continue;
+        }
+        std::vector<Segment> segs{{st.rect.x, st.rect.right()}};
+        const double edge = st.rect.y;
+        for (size_t j = i + 1; j < m_order.size() && !segs.empty(); ++j) {
+            const Rect &a = m_windows[m_order[j]].rect;
+            // A window above covers the edge if it spans the edge line.
+            if (!(a.y <= edge && a.bottom() > edge - 1.0)) {
+                continue;
+            }
+            std::vector<Segment> next;
+            for (const Segment &s : segs) {
+                if (a.right() <= s.left || a.x >= s.right) {
+                    next.push_back(s);
+                    continue;
+                }
+                if (a.x > s.left) {
+                    next.push_back({s.left, a.x});
+                }
+                if (a.right() < s.right) {
+                    next.push_back({a.right(), s.right});
+                }
+            }
+            segs = std::move(next);
+        }
+        // An edge that lies on a hidden screen collects nothing.
+        st.visible = std::move(segs);
+    }
+}
+
+std::vector<Segment> Simulation::visibleTopEdge(std::uint64_t windowId) const
+{
+    auto it = m_windows.find(windowId);
+    if (it == m_windows.end() || !it->second.seen) {
+        return {};
+    }
+    return it->second.visible;
+}
+
+void Simulation::removeWindow(std::uint64_t id)
+{
+    auto it = m_windows.find(id);
+    if (it == m_windows.end()) {
+        return;
+    }
+    const WindowState &st = it->second;
+    std::vector<Spill> all;
+    for (int i = 0; i < static_cast<int>(st.drift.columns().size()); ++i) {
+        const float h = st.drift.columns()[i];
+        if (h > 0.05f) {
+            all.push_back({(i + 0.5) * Drift::ColumnWidth, h});
+        }
+    }
+    spill(all, st.rect.x, st.rect.y, 0, 0);
+    m_windows.erase(it);
+    m_order.erase(std::remove(m_order.begin(), m_order.end(), id), m_order.end());
+}
+
+double Simulation::bottomAt(double x, int home) const
+{
+    double bottom = -1e9;
+    for (const ScreenInfo &s : m_screens) {
+        if (s.geometry.containsX(x)) {
+            bottom = std::max(bottom, s.geometry.bottom());
+        }
+    }
+    if (bottom < -1e8 && home >= 0 && home < static_cast<int>(m_screens.size())) {
+        bottom = m_screens[home].geometry.bottom();
+    }
+    return bottom;
+}
+
+bool Simulation::tryLand(Flake &f, double prevBottom)
+{
+    const double bottom = f.y + f.r * 0.5;
+    const double gain = m_settings.accumulation;
+    // Windows, topmost first: a flake hits the highest surface it crosses.
+    for (auto it = m_order.rbegin(); it != m_order.rend(); ++it) {
+        WindowState &st = m_windows[*it];
+        if (!st.collects) {
+            continue;
+        }
+        if (f.x < st.rect.x || f.x >= st.rect.right()) {
+            continue;
+        }
+        const double local = f.x - st.rect.x;
+        const double surface = st.rect.y - st.drift.heightAt(local);
+        if (prevBottom <= surface && bottom > surface) {
+            for (const Segment &s : st.visible) {
+                if (f.x >= s.left && f.x < s.right) {
+                    if (gain > 0) {
+                        st.drift.add(local, f.volume * gain);
+                    }
+                    return true;
+                }
+            }
+        }
+    }
+    if (m_settings.groundEnabled) {
+        for (int s = 0; s < static_cast<int>(m_screens.size()); ++s) {
+            const ScreenInfo &sc = m_screens[s];
+            const double left = groundLeftOf(sc);
+            if (sc.hidden || f.x < left || f.x >= left + groundWidthOf(sc)) {
+                continue;
+            }
+            const double local = f.x - left;
+            const double surface = sc.groundY - m_ground[s].heightAt(local);
+            if (prevBottom <= surface && bottom > surface) {
+                if (gain > 0) {
+                    m_ground[s].add(local, f.volume * gain);
+                }
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+void Simulation::step(double dt)
+{
+    if (dt <= 0) {
+        return;
+    }
+    dt = std::min(dt, 0.05);
+    m_time += dt;
+    m_wind.step(dt);
+    const double wind = m_wind.value();
+    const double width = m_unionRight - m_unionLeft;
+
+    for (size_t i = 0; i < m_flakes.size(); ++i) {
+        Flake &f = m_flakes[i];
+        const double prevBottom = f.y + f.r * 0.5;
+        const double depth = Layers[f.layer].speed / 110.0;
+        const double sway = f.swayAmp * f.swayFreq * std::cos(m_time * f.swayFreq + f.phase);
+        if (f.loose) {
+            // Thrown snow: gravity until it reaches terminal speed, horizontal speed relaxes to the wind.
+            f.vy = std::min(f.terminalVy, f.vy + Gravity * dt);
+            const double target = wind * depth;
+            f.vx += (target - f.vx) * std::min(1.0, 2.0 * dt);
+            f.x += (f.vx + sway * 0.3) * dt;
+        } else {
+            f.x += (wind * depth + sway) * dt;
+        }
+        f.y += f.vy * dt;
+
+        if (width > 0) {
+            if (f.x < m_unionLeft - EdgeMargin * 1.5) {
+                f.x += width + EdgeMargin * 2;
+            } else if (f.x > m_unionRight + EdgeMargin * 1.5) {
+                f.x -= width + EdgeMargin * 2;
+            }
+        }
+
+        bool done = tryLand(f, prevBottom);
+        if (!done && f.y - f.r > bottomAt(f.x, f.home) + 10) {
+            done = true;
+        }
+        if (done) {
+            if (f.loose) {
+                m_flakes[i] = m_flakes.back();
+                m_flakes.pop_back();
+                --m_looseCount;
+                --i;
+            } else {
+                respawn(f);
+            }
+        }
+    }
+
+    // Drifts: shaking, settling, melting.
+    const double melt = m_settings.meltRate / 60.0;
+    for (auto &[id, st] : m_windows) {
+        if (st.seen) {
+            st.shake.update(st.rect.x, st.rect.y, dt);
+            const double frac = st.shake.shakeFraction(m_settings.shakeSensitivity, dt);
+            if (frac > 0) {
+                spill(st.drift.shake(frac), st.rect.x, st.rect.y, st.shake.velocityX(), st.shake.velocityY());
+            }
+        }
+        spill(st.drift.settle(dt, m_settings.maxDriftHeight), st.rect.x, st.rect.y, 0, 0);
+        st.drift.melt(dt, melt);
+    }
+    for (int s = 0; s < static_cast<int>(m_ground.size()); ++s) {
+        // Ground snow does not slide off the screen edges: settle only for shape, clamp to the max.
+        m_ground[s].settle(dt, m_settings.maxGroundHeight);
+        m_ground[s].melt(dt, melt);
+    }
+}
+
+void Simulation::shakeAll()
+{
+    for (auto &[id, st] : m_windows) {
+        spill(st.drift.shake(1.0), st.rect.x, st.rect.y, 0, -60);
+    }
+}
+
+void Simulation::clearAll()
+{
+    for (auto &[id, st] : m_windows) {
+        st.drift.clear();
+    }
+    for (Drift &g : m_ground) {
+        g.clear();
+    }
+    m_flakes.erase(std::remove_if(m_flakes.begin(), m_flakes.end(),
+                                  [](const Flake &f) {
+                                      return f.loose;
+                                  }),
+                   m_flakes.end());
+    m_looseCount = 0;
+}
+
+const Drift *Simulation::drift(std::uint64_t windowId) const
+{
+    auto it = m_windows.find(windowId);
+    return it == m_windows.end() ? nullptr : &it->second.drift;
+}
+
+const Drift *Simulation::ground(int screenIndex) const
+{
+    if (screenIndex < 0 || screenIndex >= static_cast<int>(m_ground.size())) {
+        return nullptr;
+    }
+    return &m_ground[screenIndex];
+}
+
+Stats Simulation::stats() const
+{
+    Stats s;
+    for (const Flake &f : m_flakes) {
+        (f.loose ? s.loose : s.flakes)++;
+    }
+    for (const auto &[id, st] : m_windows) {
+        if (!st.drift.empty()) {
+            ++s.drifts;
+            s.driftVolume += st.drift.totalVolume();
+            s.maxDriftHeight = std::max(s.maxDriftHeight, st.drift.maxHeight());
+        }
+    }
+    for (const Drift &g : m_ground) {
+        s.groundVolume += g.totalVolume();
+    }
+    return s;
+}
+
+} // namespace Snowfall
