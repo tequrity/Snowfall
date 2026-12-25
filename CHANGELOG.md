@@ -2,6 +2,12 @@
 
 All notable changes to Snowfall. Versions follow [semver](https://semver.org/).
 
+## [1.3.3] — 2026-12-25
+
+- Shaking looks more natural: fewer, heavier pieces — about a third are small clumps that drop fast and break
+  apart, the rest is light powder that falls a bit slower than snow. 1.3.2 produced so many slow grains that they
+  hung over the window like a curtain.
+
 ## [1.3.2] — 2026-12-25
 
 - Fixed: snow shaken off a window looked like flakes suddenly growing — it was spawned as big, bright flakes.

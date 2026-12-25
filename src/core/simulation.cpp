@@ -160,7 +160,7 @@ bool Simulation::spawnLoose(double gx, double gy, double volume, double vx, doub
     f.layer = 1;
     // Mostly powder grains, smaller than the flakes falling around; now and then a small clump that breaks
     // apart in the air a moment later.
-    if (u(m_rng) < 0.12) {
+    if (u(m_rng) < 0.3) {
         f.r = (1.7 + 0.8 * u(m_rng)) * m_settings.flakeSize;
         f.breakIn = static_cast<float>(0.12 + 0.3 * u(m_rng));
         f.alpha = 0.85f;
@@ -174,8 +174,8 @@ bool Simulation::spawnLoose(double gx, double gy, double volume, double vx, doub
     f.y = gy - u(m_rng) * 3.0;
     f.vx = vx * 0.7 + (u(m_rng) - 0.5) * 80.0;
     f.vy = vy * 0.7 - 30.0 * u(m_rng);
-    // Light powder is braked by the air: after the throw it drifts down slower than falling snow.
-    f.terminalVy = (35 + 55 * u(m_rng)) * m_settings.fallSpeed;
+    // Clumps are dense and drop fast; light powder is braked by the air and drifts down a bit slower.
+    f.terminalVy = (f.breakIn > 0 ? 150 + 80 * u(m_rng) : 60 + 60 * u(m_rng)) * m_settings.fallSpeed;
     f.swayAmp *= 0.8f;
     // home: the screen under the point, so it is removed at the right bottom
     for (int s = 0; s < static_cast<int>(m_screens.size()); ++s) {
@@ -196,7 +196,7 @@ void Simulation::spill(const std::vector<Spill> &spills, double originX, double 
         const double volume = s.height * Drift::ColumnWidth;
         // Snow comes off a drift as fine powder: one loose grain carries ~ the volume of a small flake; small
         // spills spawn probabilistically so the total amount of snow is conserved on average.
-        const double unit = M_PI * 1.6 * 1.6 * m_settings.flakeSize * m_settings.flakeSize;
+        const double unit = M_PI * 2.6 * 2.6 * m_settings.flakeSize * m_settings.flakeSize;
         double n = volume / unit;
         int whole = static_cast<int>(n);
         if (u(m_rng) < n - whole) {
