@@ -76,11 +76,32 @@ struct Stats {
     double groundVolume = 0;
 };
 
+/// Where snow came from and where it went since the simulation was created (px^2). Diagnostics and tests: together
+/// with the snow lying in drifts and carried by loose grains it must balance, so snow cannot appear from nowhere.
+struct SnowBudget {
+    double fallen = 0;   // fresh snow that landed (flake volume x accumulation): the only source
+    double melted = 0;   // melted away
+    double fellOff = 0;  // loose snow that fell past the bottom of the screens
+    double removed = 0;  // cleared on purpose: clear all, maximized window, ground off / cut / over its maximum,
+                         // shaken-off grains landing while accumulation is 0, crumbs of forgotten windows
+    double spilled = 0;  // came off a drift as loose powder (a transfer, not a source or sink)
+    double rounding = 0; // volume of the powder grains spawned minus the spilled volume (grains are whole)
+    double dropped = 0;  // spilled snow for which there was no room in the loose pool
+
+    /// Snow there should be now, given the amount there was at the start.
+    double expected(double initial = 0) const
+    {
+        return initial + fallen - melted - fellOff - removed + rounding - dropped;
+    }
+};
+
 class Simulation
 {
 public:
     /// A window top closer than this to the top of its screen collects no snow (px).
     static constexpr double MinRoomAbove = 8.0;
+    /// At most this many loose grains (snow that came off drifts) fly at once.
+    static constexpr int MaxLoose = 4000;
 
     explicit Simulation(unsigned seed = std::random_device{}());
 
@@ -119,6 +140,10 @@ public:
         return m_wind.value();
     }
     Stats stats() const;
+    const SnowBudget &budget() const
+    {
+        return m_budget;
+    }
 
 private:
     struct WindowState {
@@ -139,6 +164,8 @@ private:
     double bottomAt(double x, int home) const;
     bool roomAbove(const Rect &r) const;
     bool tryLand(Flake &f, double prevBottom);
+    void account(const Flake &f, double gain);
+    void meltDrift(Drift &d, double dt, double rate);
 
     Settings m_settings;
     Wind m_wind;
@@ -152,6 +179,7 @@ private:
     double m_unionLeft = 0, m_unionRight = 0;
     int m_poolSize = 0;
     int m_looseCount = 0;
+    SnowBudget m_budget;
 };
 
 } // namespace Snowfall

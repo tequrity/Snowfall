@@ -2,6 +2,19 @@
 
 All notable changes to Snowfall. Versions follow [semver](https://semver.org/).
 
+## [Unreleased]
+
+- Fixed: a falling flake that a growing drift closed over, or that drifted sideways into a pile, fell through the
+  window onto the windows below instead of landing; a window under a wider snowy one slowly got snow it should
+  never see.
+- Fixed: closing, shaking off or narrowing a window with a tall drift (or any drift at a small *Flake size*) made
+  most of its snow vanish instead of falling down; thin crumbs were wiped without falling anywhere.
+- Fixed: a window resized in small steps (fractional scaling, smooth resizing) kept its drift as wide as before, so
+  snow hung past the window's edge (or the new part stayed bare).
+- Tests: snow conservation and the other physics rules are checked on hundreds of random desktops and over 30
+  simulated minutes; a performance gate measures the overlay engine's CPU share and frame rate
+  (`./snowfall.sh test soak`, `./snowfall.sh test perf`, see `docs/dev/testing.md`).
+
 ## [1.4.1] — 2026-12-25
 
 - Fixed: a window that had reached the maximum drift height let the extra snow fall straight through itself onto

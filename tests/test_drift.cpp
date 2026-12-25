@@ -126,6 +126,61 @@ private Q_SLOTS:
         d.resize(300);
         QCOMPARE(d.totalVolume(), v);
     }
+    // Every way snow leaves a drift is a spill: settling, shaking and narrowing keep lying + spilled = before.
+    void spillsAccountForAllSnowThatLeaves()
+    {
+        std::mt19937 rng(11);
+        std::uniform_real_distribution<double> u(0.0, 1.0);
+        auto volumeOf = [](const std::vector<Spill> &spills) {
+            double v = 0;
+            for (const Spill &s : spills) {
+                v += s.height * Drift::ColumnWidth;
+            }
+            return v;
+        };
+        for (int round = 0; round < 200; ++round) {
+            Drift d(50 + 900 * u(rng));
+            for (int i = 0; i < 400; ++i) {
+                d.add(u(rng) * d.width(), 30 * u(rng) * u(rng));
+            }
+            double before = d.totalVolume();
+            const auto settled = d.settle(1.0 / (30 + 200 * u(rng)), 2 + 40 * u(rng));
+            QVERIFY(std::abs(d.totalVolume() + volumeOf(settled) - before) < 1e-3 * before + 1e-3);
+            before = d.totalVolume();
+            const auto shaken = d.shake(u(rng));
+            QVERIFY(std::abs(d.totalVolume() + volumeOf(shaken) - before) < 1e-3 * before + 1e-3);
+            before = d.totalVolume();
+            const auto cut = d.resize(d.width() * u(rng));
+            QVERIFY(std::abs(d.totalVolume() + volumeOf(cut) - before) < 1e-3 * before + 1e-3);
+        }
+    }
+    void shakingOffEverythingLeavesNoCrumbs()
+    {
+        Drift d(100);
+        d.add(50, 3); // a dusting: columns of a few hundredths of a pixel
+        const double before = d.totalVolume();
+        const auto spills = d.shake(0.99);
+        double off = 0;
+        for (const Spill &s : spills) {
+            off += s.height * Drift::ColumnWidth;
+        }
+        QVERIFY(d.empty());
+        QVERIFY(std::abs(off - before) < 1e-4);
+    }
+    // The columns cover the width however small the steps it changes in (fractional scaling, smooth resize).
+    void resizingInSubPixelStepsKeepsColumnsAndWidthTogether()
+    {
+        Drift d(600);
+        for (int i = 0; i < 1000; ++i) {
+            d.resize(d.width() - 0.3);
+            QCOMPARE(int(d.columns().size()), int(std::ceil(d.width() / Drift::ColumnWidth)));
+        }
+        for (int i = 0; i < 1000; ++i) {
+            d.resize(d.width() + 0.3);
+            QCOMPARE(int(d.columns().size()), int(std::ceil(d.width() / Drift::ColumnWidth)));
+        }
+        QVERIFY(std::abs(d.width() - 600) < 1e-6);
+    }
 };
 
 QTEST_GUILESS_MAIN(TestDrift)

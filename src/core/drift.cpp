@@ -26,30 +26,19 @@ std::vector<Spill> Drift::resize(double width)
 {
     std::vector<Spill> spills;
     width = std::max(0.0, width);
-    if (std::abs(width - m_width) < 0.5 && !m_h.empty()) {
-        m_width = width;
-        return spills;
-    }
     const int n = columnsFor(width);
-    if (empty() || m_h.empty()) {
+    // The columns always cover exactly the width, however small the steps it changes in (a resize in sub-pixel
+    // steps used to leave the drift as wide as it was). Snow is never dropped silently: what no longer fits spills.
+    if (n == static_cast<int>(m_h.size())) {
         m_width = width;
-        m_h.assign(n, 0.0f);
         return spills;
     }
     std::vector<float> next(n, 0.0f);
-    if (width < m_width) {
-        // Window got narrower: snow above the cut-off part falls down.
-        const int keep = n;
-        for (int i = 0; i < static_cast<int>(m_h.size()); ++i) {
-            if (i < keep) {
-                next[i] = m_h[i];
-            } else if (m_h[i] > 0.05f) {
-                spills.push_back({(i + 0.5) * ColumnWidth, m_h[i]});
-            }
-        }
-    } else {
-        for (int i = 0; i < n; ++i) {
-            next[i] = i < static_cast<int>(m_h.size()) ? m_h[i] : 0.0f;
+    for (int i = 0; i < static_cast<int>(m_h.size()); ++i) {
+        if (i < n) {
+            next[i] = m_h[i];
+        } else if (m_h[i] > 0.0f) { // window got narrower: snow above the cut-off part falls down
+            spills.push_back({(i + 0.5) * ColumnWidth, m_h[i]});
         }
     }
     m_h = std::move(next);
@@ -203,13 +192,13 @@ std::vector<Spill> Drift::shake(double fraction)
         return spills;
     }
     for (int i = 0; i < static_cast<int>(m_h.size()); ++i) {
-        const double off = m_h[i] * fraction;
-        if (off > 0.02) {
-            m_h[i] -= static_cast<float>(off);
-            spills.push_back({(i + 0.5) * ColumnWidth, off});
+        double off = m_h[i] * fraction;
+        if (m_h[i] - off < 0.05) {
+            off = m_h[i]; // no crumbs left behind (they used to be wiped without falling anywhere)
         }
-        if (m_h[i] < 0.05f) {
-            m_h[i] = 0.0f;
+        if (off > 0.02) {
+            m_h[i] = static_cast<float>(m_h[i] - off);
+            spills.push_back({(i + 0.5) * ColumnWidth, off});
         }
     }
     return spills;

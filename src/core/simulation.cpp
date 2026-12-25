@@ -18,7 +18,6 @@ constexpr Layer Layers[3] = {
     {0.13, 2.8, 4.6, 110, 0.95},
 };
 constexpr double Gravity = 900.0;  // px/s^2 for loose snow
-constexpr int MaxLoose = 4000;
 constexpr double EdgeMargin = 40.0; // flakes spawn / wrap slightly outside the screens
 } // namespace
 
@@ -38,6 +37,7 @@ void Simulation::configure(const Settings &settings)
     m_wind.configure(m_settings.windStrength, m_settings.windGustiness, m_settings.windDirection);
     if (!m_settings.groundEnabled) {
         for (Drift &g : m_ground) {
+            m_budget.removed += g.totalVolume();
             g.clear();
         }
     }
@@ -65,12 +65,18 @@ void Simulation::setScreens(const std::vector<ScreenInfo> &screens)
         geometryChanged = !(screens[i].geometry == m_screens[i].geometry);
     }
     // The ground surface may move (panel floats / unfloats) without the screens changing.
+    for (size_t i = screens.size(); i < m_ground.size(); ++i) {
+        m_budget.removed += m_ground[i].totalVolume();
+    }
     m_ground.resize(screens.size());
     for (size_t i = 0; i < screens.size(); ++i) {
         const bool moved = i >= m_screens.size() || groundLeftOf(screens[i]) != groundLeftOf(m_screens[i])
             || groundWidthOf(screens[i]) != groundWidthOf(m_screens[i]);
         if (moved) {
+            // Ground snow that no longer fits is gone (it does not fall off the screen edge).
+            const double before = m_ground[i].totalVolume();
             m_ground[i].resize(groundWidthOf(screens[i]));
+            m_budget.removed += before - m_ground[i].totalVolume();
         }
     }
     m_screens = screens;
@@ -151,7 +157,10 @@ void Simulation::respawn(Flake &f)
 
 bool Simulation::spawnLoose(double gx, double gy, double volume, double vx, double vy)
 {
-    if (m_looseCount >= MaxLoose || volume <= 0) {
+    if (m_looseCount >= Simulation::MaxLoose || volume <= 0) {
+        if (volume > 0) {
+            m_budget.dropped += volume;
+        }
         return false;
     }
     std::uniform_real_distribution<double> u(0.0, 1.0);
@@ -194,15 +203,22 @@ void Simulation::spill(const std::vector<Spill> &spills, double originX, double 
     std::uniform_real_distribution<double> u(0.0, 1.0);
     for (const Spill &s : spills) {
         const double volume = s.height * Drift::ColumnWidth;
+        m_budget.spilled += volume;
         // Snow comes off a drift as fine powder: one loose grain carries ~ the volume of a small flake; small
         // spills spawn probabilistically so the total amount of snow is conserved on average.
-        const double unit = M_PI * 2.6 * 2.6 * m_settings.flakeSize * m_settings.flakeSize;
+        // A lump of more than MaxGrains grains spawns MaxGrains heavier ones (before, the rest simply vanished: most
+        // of a tall drift, or of any drift at a small flake size).
+        static constexpr int MaxGrains = 8;
+        double unit = M_PI * 2.6 * 2.6 * m_settings.flakeSize * m_settings.flakeSize;
         double n = volume / unit;
         int whole = static_cast<int>(n);
-        if (u(m_rng) < n - whole) {
+        if (whole >= MaxGrains) {
+            whole = MaxGrains;
+            unit = volume / MaxGrains;
+        } else if (u(m_rng) < n - whole) {
             ++whole;
         }
-        whole = std::min(whole, 8);
+        m_budget.rounding += whole * unit - volume;
         for (int i = 0; i < whole; ++i) {
             spawnLoose(originX + s.x, originY - s.height * u(m_rng), unit, vx, vy);
         }
@@ -225,7 +241,7 @@ void Simulation::setWindows(const std::vector<WindowInfo> &windows)
             it = m_windows.emplace(w.id, std::move(st)).first;
         }
         WindowState &st = it->second;
-        if (std::abs(st.rect.w - w.rect.w) > 0.5) {
+        if (st.drift.width() != w.rect.w) {
             const auto spills = st.drift.resize(w.rect.w);
             spill(spills, w.rect.x, w.rect.y, 0, 0);
         }
@@ -236,6 +252,7 @@ void Simulation::setWindows(const std::vector<WindowInfo> &windows)
         // would lie off-screen and only its overhang and shadow would show, like dirt on the title bar.
         if (!roomAbove(w.rect)) {
             st.collects = false;
+            m_budget.removed += st.drift.totalVolume();
             st.drift.clear();
         }
         if (w.occludes || w.collects) {
@@ -245,6 +262,7 @@ void Simulation::setWindows(const std::vector<WindowInfo> &windows)
     // Windows that are neither visible nor carrying snow are forgotten.
     for (auto it = m_windows.begin(); it != m_windows.end();) {
         if (!it->second.seen && it->second.drift.empty()) {
+            m_budget.removed += it->second.drift.totalVolume(); // crumbs below the "empty" threshold
             it = m_windows.erase(it);
         } else {
             ++it;
@@ -308,7 +326,7 @@ void Simulation::removeWindow(std::uint64_t id)
     std::vector<Spill> all;
     for (int i = 0; i < static_cast<int>(st.drift.columns().size()); ++i) {
         const float h = st.drift.columns()[i];
-        if (h > 0.05f) {
+        if (h > 0.0f) {
             all.push_back({(i + 0.5) * Drift::ColumnWidth, h});
         }
     }
@@ -343,6 +361,15 @@ bool Simulation::roomAbove(const Rect &r) const
     return false; // the top edge is outside every screen
 }
 
+void Simulation::account(const Flake &f, double gain)
+{
+    if (!f.loose) {
+        m_budget.fallen += f.volume * gain;
+    } else if (gain <= 0) {
+        m_budget.removed += f.volume;
+    }
+}
+
 bool Simulation::tryLand(Flake &f, double prevBottom)
 {
     const double bottom = f.y + f.r * 0.5;
@@ -360,12 +387,17 @@ bool Simulation::tryLand(Flake &f, double prevBottom)
         }
         const double local = f.x - st.rect.x;
         const double surface = st.rect.y - st.drift.heightAt(local);
-        if (prevBottom <= surface && bottom > surface) {
+        // A falling flake lands once it is in the snow, if it came from above the edge: a drift that grew around
+        // it, or a pile it drifted into sideways, used to let it pass through the window onto the one below.
+        // Loose grains start inside the drift they came off, so they land only when they cross the surface.
+        const double above = f.loose ? surface : st.rect.y;
+        if (prevBottom <= above && bottom > surface) {
             for (const Segment &s : st.visible) {
                 if (f.x >= s.left && f.x < s.right) {
                     if (gain > 0) {
                         st.drift.add(local, f.volume * gain);
                     }
+                    account(f, gain);
                     return true;
                 }
             }
@@ -380,10 +412,12 @@ bool Simulation::tryLand(Flake &f, double prevBottom)
             }
             const double local = f.x - left;
             const double surface = sc.groundY - m_ground[s].heightAt(local);
-            if (prevBottom <= surface && bottom > surface) {
+            const double above = f.loose ? surface : sc.groundY;
+            if (prevBottom <= above && bottom > surface) {
                 if (gain > 0) {
                     m_ground[s].add(local, f.volume * gain);
                 }
+                account(f, gain);
                 return true;
             }
         }
@@ -435,9 +469,12 @@ void Simulation::step(double dt)
                 f.r = 0.9 * m_settings.flakeSize;
                 f.volume = static_cast<float>(part);
                 for (int k = 0; k < 2; ++k) {
-                    if (!spawnLoose(cx, cy, part, cvx / 0.7, cvy / 0.7)) {
+                    if (m_looseCount >= Simulation::MaxLoose) {
+                        // No room for more grains: the clump keeps the rest (it used to vanish).
+                        m_flakes[i].volume = static_cast<float>(part * (3 - k));
                         break;
                     }
+                    spawnLoose(cx, cy, part, cvx / 0.7, cvy / 0.7);
                     Flake &g = m_flakes.back();
                     if (g.breakIn > 0) { // a grain is never a clump again
                         g.breakIn = 0;
@@ -447,11 +484,15 @@ void Simulation::step(double dt)
             }
         }
         Flake &cur = m_flakes[i]; // spawnLoose may have reallocated the vector
-        bool done = tryLand(cur, prevBottom);
+        const bool landed = tryLand(cur, prevBottom);
+        bool done = landed;
         if (!done && cur.y - cur.r > bottomAt(cur.x, cur.home) + 10) {
             done = true;
         }
         if (done) {
+            if (cur.loose && !landed) {
+                m_budget.fellOff += cur.volume;
+            }
             if (cur.loose) {
                 m_flakes[i] = m_flakes.back();
                 m_flakes.pop_back();
@@ -474,13 +515,25 @@ void Simulation::step(double dt)
             }
         }
         spill(st.drift.settle(dt, m_settings.maxDriftHeight), st.rect.x, st.rect.y, 0, 0);
-        st.drift.melt(dt, melt);
+        meltDrift(st.drift, dt, melt);
     }
     for (int s = 0; s < static_cast<int>(m_ground.size()); ++s) {
         // Ground snow does not slide off the screen edges: settle only for shape, clamp to the max.
-        m_ground[s].settle(dt, m_settings.maxGroundHeight);
-        m_ground[s].melt(dt, melt);
+        for (const Spill &sp : m_ground[s].settle(dt, m_settings.maxGroundHeight)) {
+            m_budget.removed += sp.height * Drift::ColumnWidth;
+        }
+        meltDrift(m_ground[s], dt, melt);
     }
+}
+
+void Simulation::meltDrift(Drift &d, double dt, double rate)
+{
+    if (rate <= 0) {
+        return;
+    }
+    const double before = d.totalVolume();
+    d.melt(dt, rate);
+    m_budget.melted += before - d.totalVolume();
 }
 
 void Simulation::shakeAll()
@@ -493,10 +546,15 @@ void Simulation::shakeAll()
 void Simulation::clearAll()
 {
     for (auto &[id, st] : m_windows) {
+        m_budget.removed += st.drift.totalVolume();
         st.drift.clear();
     }
     for (Drift &g : m_ground) {
+        m_budget.removed += g.totalVolume();
         g.clear();
+    }
+    for (const Flake &f : m_flakes) {
+        m_budget.removed += f.loose ? f.volume : 0.0f;
     }
     m_flakes.erase(std::remove_if(m_flakes.begin(), m_flakes.end(),
                                   [](const Flake &f) {
