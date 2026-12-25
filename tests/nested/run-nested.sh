@@ -31,7 +31,7 @@ export XDG_CONFIG_HOME="$WORK/config"
 export QT_PLUGIN_PATH="$BUILD/plugins:${QT_PLUGIN_PATH:-/usr/lib/x86_64-linux-gnu/qt6/plugins}"
 export KWIN_SCREENSHOT_NO_PERMISSION_CHECKS=1
 SOCKET=snowfall-test-$$
-ARGS=(--socket "$SOCKET" --width 1280 --height 800 --no-lockscreen --no-global-shortcuts)
+ARGS=(--socket "$SOCKET" ${SNOWFALL_NESTED_XWAYLAND:+--xwayland} --width 1280 --height 800 --no-lockscreen --no-global-shortcuts)
 if [[ $MODE == virtual ]]; then ARGS+=(--virtual); fi
 
 exec dbus-run-session -- bash -c '
