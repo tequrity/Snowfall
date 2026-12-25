@@ -20,6 +20,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLocale>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
@@ -418,12 +419,23 @@ bool dueForDailyCheck()
 
 namespace
 {
+int transferTimeoutMs()
+{
+#ifdef SNOWFALL_UPDATE_E2E
+    // End-to-end test builds only: the "server never answers" case should not wait a minute.
+    if (const int ms = qEnvironmentVariableIntValue("SNOWFALL_TEST_UPDATE_TIMEOUT_MS"); ms > 0) {
+        return ms;
+    }
+#endif
+    return 60000;
+}
+
 QNetworkRequest request(const QUrl &url)
 {
     QNetworkRequest r(url);
     r.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("Snowfall/%1").arg(QStringLiteral(SNOWFALL_VERSION)));
     r.setRawHeader("Accept", "application/vnd.github+json");
-    r.setTransferTimeout(60000);
+    r.setTransferTimeout(transferTimeoutMs());
     return r;
 }
 
@@ -434,6 +446,39 @@ std::filesystem::path fsPath(const QString &path)
 #else
     return std::filesystem::path(QFile::encodeName(path).toStdString());
 #endif
+}
+
+// Why the release check failed, in words for people: GitHub's rate limit (60 unauthenticated API requests an hour
+// per address, answered with 403 and X-RateLimit-Remaining: 0, or 429), another HTTP error, no answer in time.
+// Network-level errors ("Connection refused", "Host … not found") keep Qt's text.
+QString checkFailure(QNetworkReply *reply)
+{
+    const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    if (status == 429 || (status == 403 && reply->rawHeader("X-RateLimit-Remaining").trimmed() == "0")) {
+        const QDateTime now = QDateTime::currentDateTime();
+        QDateTime until;
+        bool ok = false;
+        if (const qint64 reset = reply->rawHeader("X-RateLimit-Reset").trimmed().toLongLong(&ok); ok && reset > 0) {
+            until = QDateTime::fromSecsSinceEpoch(reset).toLocalTime();
+        } else if (const int after = reply->rawHeader("Retry-After").trimmed().toInt(&ok); ok && after > 0) {
+            until = now.addSecs(after);
+        }
+        if (until.isValid() && until > now && until < now.addDays(1)) {
+            return I18n::tr("GitHub limits how often it can be asked from one network. Try again later (after %1).")
+                .arg(QLocale().toString(until.time(), QLocale::ShortFormat));
+        }
+        return I18n::tr("GitHub limits how often it can be asked from one network. Try again later.");
+    }
+    if (status >= 400) {
+        return I18n::tr("GitHub answered with error %1. Try again later.").arg(status);
+    }
+    switch (reply->error()) {
+    case QNetworkReply::OperationCanceledError: // the transfer timeout (the updater never aborts a check itself)
+    case QNetworkReply::TimeoutError:
+        return I18n::tr("GitHub did not answer in time. Check the internet connection and try again later.");
+    default:
+        return reply->errorString();
+    }
 }
 
 QString badSignatureReason()
@@ -492,7 +537,7 @@ void Updater::check()
     connect(reply, &QNetworkReply::finished, this, [this, reply] {
         reply->deleteLater();
         if (reply->error() != QNetworkReply::NoError) {
-            fail(I18n::tr("Could not check for updates: %1").arg(reply->errorString()));
+            fail(I18n::tr("Could not check for updates: %1").arg(checkFailure(reply)));
             return;
         }
         const auto release = Update::parseLatest(reply->readAll(), m_opt.target);

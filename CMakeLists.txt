@@ -11,6 +11,13 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 option(SNOWFALL_BUILD_APP "Build the settings / control app" ON)
 option(BUILD_TESTING "Build tests" ON)
+# Test builds only (tests/update-e2e): the program trusts the release key in $SNOWFALL_TEST_RELEASE_KEY instead of
+# the built-in ones and gets the hidden `snowfall update-e2e` command. Packages and releases never set it: a build
+# with it ON installs whatever a key from the environment signed.
+option(SNOWFALL_UPDATE_E2E "Updater end-to-end test build (never for packages)" OFF)
+if(SNOWFALL_UPDATE_E2E)
+    message(WARNING "SNOWFALL_UPDATE_E2E=ON: test build, trusts a release key from the environment. Never ship it.")
+endif()
 add_compile_definitions(SNOWFALL_VERSION="${SNOWFALL_VERSION}")
 
 if(WIN32)

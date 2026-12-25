@@ -40,11 +40,13 @@ usage() {
                                           windows — інсталятор .exe і портативний .zip (у віртуальній Windows),
                                           all — усе
   ./snowfall.sh dev                       вкладений KWin у вікні з ефектом із build/ + вікно налаштувань
-  ./snowfall.sh test [--nested|--overlay|windows|packages [назва…]]
+  ./snowfall.sh test [--nested|--overlay|windows|packages [назва…]|updates [назва…]]
                                           юніт-тести; --nested — ще й смоук-тест у вкладеному KWin;
                                           --overlay [x11|sway|kwin] — рушій-оверлей у контейнері (Docker);
                                           windows — збірка, тести й перевірка інсталятора у віртуальній Windows;
-                                          packages — встановлення пакетів із builds/ у чистих контейнерах
+                                          packages — встановлення пакетів із builds/ у чистих контейнерах;
+                                          updates — самооновлення з фальшивого GitHub у контейнерах
+                                          (appimage debian13 ubuntu26.04 fedora44 tumbleweed arch)
   ./snowfall.sh screenshots               перезняти скріни для README і посібника (docs/guides/img, англійською)
   ./snowfall.sh translations              оновити translations/snowfall_uk.ts з коду й перевірити, що все перекладено
   ./snowfall.sh release <версія>          підняти версію, додати розділ у CHANGELOG.md, зібрати все
@@ -211,6 +213,17 @@ distro_package() { # $1 = name
   esac
 }
 
+# The builder image snowfall-build:<name> (packaging/ci/<builder>.Dockerfile). Log: build/distros/<name>.log.
+build_image() { # $1 = name
+  local name=$1 builder base log="$ROOT/build/distros/$1.log"
+  builder=$(distro_field "$name" 2); base=$(distro_field "$name" 3)
+  mkdir -p "$ROOT/build/distros"
+  say "$name: образ snowfall-build:$name"
+  nice docker build --progress=plain --pull=false -t "snowfall-build:$name" --build-arg BASE="$base" \
+    -f "$ROOT/packaging/ci/$builder.Dockerfile" "$ROOT/packaging/ci" >"$log" 2>&1 \
+    || { tail -40 "$log" >&2; die "$name: образ не зібрався, журнал: $log"; }
+}
+
 # Builds one distro package in its container. The sources are mounted read-only, the build runs as the calling
 # user (packaging/ci/as-user.sh: no root-owned files in builds/), the package lands in builds/. Log: build/distros/<name>.log.
 build_distro() { # $1 = name
@@ -218,11 +231,8 @@ build_distro() { # $1 = name
   builder=$(distro_field "$name" 2); base=$(distro_field "$name" 3); kind=$(distro_field "$name" 4); effect=$(distro_field "$name" 5)
   command -v docker >/dev/null || die "потрібен Docker"
   log="$ROOT/build/distros/$name.log"
-  mkdir -p "$ROOT/build/distros" "$OUT"
-  say "$name: образ snowfall-build:$name"
-  nice docker build --progress=plain --pull=false -t "snowfall-build:$name" --build-arg BASE="$base" \
-    -f "$ROOT/packaging/ci/$builder.Dockerfile" "$ROOT/packaging/ci" >"$log" 2>&1 \
-    || { tail -40 "$log" >&2; die "$name: образ не зібрався, журнал: $log"; }
+  mkdir -p "$OUT"
+  build_image "$name"
   say "$name: збірка $(distro_package "$name")"
   nice docker run --rm -e NO_COLOR=1 -e SNOWFALL_BUILD_DIR=/tmp/build -e SNOWFALL_OUT_DIR=/out -e SNOWFALL_EFFECT="$effect" \
     -v "$ROOT:/src:ro" -v "$OUT:/out" "snowfall-build:$name" \
@@ -357,6 +367,21 @@ cmd_package() {
   esac
 }
 
+# Updater end-to-end tests (tests/update-e2e/): the program updates itself from a fake GitHub in the builder
+# container of each distribution (the AppImage case in the Debian 13 one).
+cmd_test_updates() { # [appimage|debian13|ubuntu26.04|fedora44|tumbleweed|arch…]
+  command -v docker >/dev/null || die "потрібен Docker"
+  local name image
+  local -a names=("$@")
+  ((${#names[@]})) || names=(appimage debian13 ubuntu26.04 fedora44 tumbleweed arch)
+  for name in "${names[@]}"; do
+    image=$name; [[ $name == appimage ]] && image=debian13
+    docker image inspect "snowfall-build:$image" >/dev/null 2>&1 || build_image "$image"
+  done
+  say "Оновлення: наскрізні тести з фальшивим GitHub (${names[*]})"
+  "$ROOT/tests/update-e2e/run.sh" "${names[@]}" || die "наскрізні тести оновлення не пройшли"
+}
+
 # Clean-container install tests of the packages in builds/ (tests/package/).
 cmd_test_packages() { # [name…]
   local name file failed=()
@@ -445,6 +470,7 @@ cmd_build() {
 cmd_test() {
   if [[ ${1:-} == windows ]]; then build_windows e2e; return; fi
   if [[ ${1:-} == packages ]]; then shift; cmd_test_packages "$@"; return; fi
+  if [[ ${1:-} == updates ]]; then shift; cmd_test_updates "$@"; return; fi
   if [[ ${1:-} == --overlay ]]; then
     shift
     say "Рушій-оверлей: наскрізні тести в контейнері (Xvfb + xfwm4, безголовий Sway, KWin --virtual)"

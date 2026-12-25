@@ -1,4 +1,5 @@
-# Every push and pull request: Linux build + unit tests + a clean-install check of the .deb (Debian 13 container),
+# Every push and pull request: Linux build + unit tests + a clean-install check of the .deb (Debian 13 container)
+# + the updater end-to-end tests (fake GitHub),
 # the overlay engine and window-source end-to-end suites in headless compositors (dev container),
 # Windows build + unit tests + installer and portable zip (MSVC, Qt and Inno Setup pinned in snowfall.sh).
 # Third-party actions are pinned by commit SHA (the tag is in the comment).
@@ -29,6 +30,8 @@ jobs:
         run: ./snowfall.sh build distro debian13
       - name: Install, upgrade and remove the .deb in a clean Debian 13
         run: ./snowfall.sh test packages debian13
+      - name: Updater end-to-end (fake GitHub; AppImage and .deb in the Debian 13 builder)
+        run: ./snowfall.sh test updates appimage debian13
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package-debian13
@@ -39,7 +42,10 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: log-linux
-          path: build/distros/*.log
+          path: |
+            build/distros/*.log
+            build/update-e2e/*/*.log
+            build/update-e2e/*/run-*/cases/*/output.log
           retention-days: 7
 
   e2e:

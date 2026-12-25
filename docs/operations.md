@@ -78,6 +78,7 @@ pinned releases and checked by SHA-256.
 ```bash
 ./snowfall.sh build distros          # about 30–60 min the first time (images), then a few minutes per package
 ./snowfall.sh test packages          # install / reinstall / remove each package in a clean container
+./snowfall.sh test updates           # the built-in updater against a fake GitHub, per distribution (~2 min each)
 ```
 
 Expected: `==> Готово: builds/<file>` for each package, then `==> Усі перевірки пакетів пройшли`. A failing

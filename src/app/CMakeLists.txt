@@ -17,6 +17,9 @@ endfunction()
 add_library(snowfallsig STATIC releasesignature.cpp)
 target_include_directories(snowfallsig PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(snowfallsig PUBLIC Qt6::Core PRIVATE monocypher)
+if(SNOWFALL_UPDATE_E2E)
+    target_compile_definitions(snowfallsig PUBLIC SNOWFALL_UPDATE_E2E)
+endif()
 
 if(WIN32)
     # OBJECT, not STATIC: Qt resources (help, icons) in a static library would never be registered.
@@ -42,6 +45,13 @@ endif()
 # Linux: the KWin effect over D-Bus on Plasma; elsewhere `snowfall daemon` draws the snow itself (src/linux).
 add_library(snowfallui OBJECT effectcontrol.cpp userinstall.cpp settingsfile.cpp language.cpp updater.cpp settingswindow.cpp
     controlchannel.cpp trayapp.cpp autostart.cpp enginechoice.cpp help/help.qrc ${CMAKE_SOURCE_DIR}/packaging/windows/icons.qrc)
+if(SNOWFALL_UPDATE_E2E)
+    # The hidden `snowfall update-e2e` command and the signing helper of tests/update-e2e.
+    target_sources(snowfallui PRIVATE updatee2e.cpp)
+    add_executable(snowfall-e2e-sigtool ${CMAKE_SOURCE_DIR}/tests/update-e2e/sigtool.cpp)
+    set_target_properties(snowfall-e2e-sigtool PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+    target_link_libraries(snowfall-e2e-sigtool PRIVATE monocypher Qt6::Core)
+endif()
 target_include_directories(snowfallui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(snowfallui PUBLIC snowfallcore snowfalllinux snowfallsig Qt6::Widgets Qt6::DBus Qt6::Network KF6::ConfigCore)
 snowfall_add_translations(snowfallui)

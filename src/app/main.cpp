@@ -22,6 +22,9 @@
 #include <QProcess>
 #include <QThread>
 #endif
+#ifdef SNOWFALL_UPDATE_E2E
+#include "updatee2e.h"
+#endif
 
 #include <QApplication>
 #include <QCoreApplication>
@@ -423,6 +426,14 @@ int main(int argc, char **argv)
     if (args.value(0) == QLatin1String("daemon")) {
         return runDaemon(argc, argv, args.contains(QStringLiteral("--background")));
     }
+#ifdef SNOWFALL_UPDATE_E2E
+    if (args.value(0) == QLatin1String("update-e2e")) { // test builds only (updatee2e.h)
+        QApplication app(argc, argv);
+        app.setApplicationName(QStringLiteral("snowfall"));
+        applyStoredLanguage();
+        return runUpdateE2E(args.mid(1));
+    }
+#endif
     if (!args.isEmpty()) {
         QCoreApplication app(argc, argv);
         app.setApplicationName(QStringLiteral("snowfall"));
