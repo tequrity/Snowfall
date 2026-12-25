@@ -92,12 +92,24 @@ Not yet measured on a real GPU. Known cost: every frame redraws and presents who
 
 - `test_linuxdesktopmodel` (ground, panels, catchers, active-only, fullscreen, own overlay, closed windows, scaling),
   `test_enginechoice` (engine rules, autostart entry), `test_settingswindow_overlay` (the window with the overlay engine).
-- `./snowfall.sh test --overlay [x11|sway|kwin]` → tests/overlay/run.sh: builds into `build-ct/` inside
+- `./snowfall.sh test --overlay [x11|sway|kwin|multimon-…]` → tests/overlay/run.sh: builds into `build-ct/` inside
   `snowfall-dev:debian13-a` (packaging/ci/debian13-dev-overlay.Dockerfile) and runs, each on a private D-Bus and
   runtime dir: Xvfb + xfwm4 (x11 surface, x11 source, drift, shake, click-through, no-compositor case with
   openbox), headless Sway (layer shell, sway source, drift, shake, hot-plugged 200 % output), KWin `--virtual`
   (overlay chosen without the effect, kwin source, drift; KWin composites with QPainter in the container, so the
   surface is checked through a KWin script instead of a screenshot).
+- Mixed monitors (`multimon-sway`, `multimon-kwin`, `multimon-x11`, also in the default run): three screens at 100 %,
+  150 % and 125 %, one left of the origin (negative x) and lower, one stacked right below another. Each test asserts
+  through `snowfall stats` that every screen has exactly one ground entry at its bottom edge across its whole width
+  with snow on it, exactly one overlay surface covering it at the screen's pixel ratio (no gaps, no overlap), that
+  the screen below gets as much snow per pixel as the one above, and that a window on the 150 % screen gets a drift;
+  sway also checks every output's screenshot (flakes, ground, the drift on the window), KWin its layer surfaces
+  through a KWin script. KWin's scales and positions are written into `kwinoutputconfig.json` between two starts
+  (`--virtual --output-count 3` makes equal outputs side by side). X11 runs on the rootless Xwayland of a headless
+  sway, whose outputs become RandR monitors (Xvfb keeps one monitor and ignores `xrandr --setmonitor`), with
+  `QT_SCREEN_SCALE_FACTORS` per monitor to exercise `compositorGeometry()`'s device-pixel mapping.
+- `snowfall stats` carries, per `ground` entry, the screen rectangle (`x`, `y`, `w`, `h`) and the snow on it
+  (`volume`), and a `surfaces` list (rectangle, `dpr`, `visible`), all in simulation coordinates.
 - `kwin_wayland` is copied before running in the container: its file capability (cap_sys_nice) cannot be granted
   there.
 

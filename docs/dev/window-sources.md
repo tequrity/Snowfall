@@ -7,11 +7,11 @@ with their available area, `valid` once the first complete picture arrived.
 
 | Source | Desktops | How | Live-tested in the container | Only unit-tested |
 |---|---|---|---|---|
-| `kwin` | Plasma 5.27 / 6.x, Wayland and X11, when the Snowfall KWin effect cannot be used | KWin script `kwin-windows.js` loaded over D-Bus, pushes JSON to `org.tequrity.snowfall.Windows /Windows update(s)` | KWin 6.3.6 (`kwin_wayland --virtual`) | Plasma 5 API (script run in `QJSEngine` against a mocked `workspace`) |
-| `sway` | Sway, i3 | IPC socket `$SWAYSOCK` / `$I3SOCK`: `get_tree`, `get_workspaces`, `get_outputs`, subscribe to window/workspace/output | sway 1.10 headless | i3 (same protocol; untested live) |
+| `kwin` | Plasma 5.27 / 6.x, Wayland and X11, when the Snowfall KWin effect cannot be used | KWin script `kwin-windows.js` loaded over D-Bus, pushes JSON to `org.tequrity.snowfall.Windows /Windows update(s)` | KWin 6.3.6 (`kwin_wayland --virtual`; also three outputs at 100/150/125 % with a negative offset) | Plasma 5 API (script run in `QJSEngine` against a mocked `workspace`) |
+| `sway` | Sway, i3 | IPC socket `$SWAYSOCK` / `$I3SOCK`: `get_tree`, `get_workspaces`, `get_outputs`, subscribe to window/workspace/output | sway 1.10 headless (also three outputs at 100/150/125 %, negative offset, stacked) | i3 (same protocol; untested live) |
 | `hyprland` | Hyprland | `.socket.sock` (`j/clients`, `j/monitors`, `j/activewindow`), events on `.socket2.sock` | — (not in Debian 13) | recorded-style JSON + fake sockets |
 | `gnome` | GNOME Shell 45–50, Wayland and X11 | companion extension `gnome-extension/snowfall@tequrity.github.io` on the session bus | GNOME Shell 48.7 headless | GNOME 45–47, 49, 50 (extension run in `QJSEngine` against a mocked shell) |
-| `x11` | EWMH window managers: Xfce, Cinnamon, MATE, LXQt, Budgie, Plasma X11, i3, Openbox, … | own xcb connection: `_NET_CLIENT_LIST_STACKING`, `_NET_FRAME_EXTENTS`, `_GTK_FRAME_EXTENTS`, struts, RandR 1.5 monitors | xfwm4 and openbox on Xvfb | struts per monitor, CSD shadows, workarea fallback (fake X server) |
+| `x11` | EWMH window managers: Xfce, Cinnamon, MATE, LXQt, Budgie, Plasma X11, i3, Openbox, … | own xcb connection: `_NET_CLIENT_LIST_STACKING`, `_NET_FRAME_EXTENTS`, `_GTK_FRAME_EXTENTS`, struts, RandR 1.5 monitors | xfwm4 and openbox on Xvfb; three RandR monitors of different sizes on sway's Xwayland | struts per monitor, CSD shadows, workarea fallback (fake X server) |
 | `none` | anything else | `QGuiApplication::screens()` only, `knowsWindows() == false` | used as fallback in the GNOME test | — |
 
 ## Detection

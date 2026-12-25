@@ -45,4 +45,37 @@ loaded=$(dbus-send --session --print-reply --dest=org.kde.KWin /Scripting org.kd
 [ "$loaded" = false ] && ok "script unloaded when the source is destroyed" || fail "script still loaded after exit ($loaded)"
 grep -i "snowfall\|kwin-windows\|ReferenceError\|TypeError" "$XDG_RUNTIME_DIR/kwin.log" | head -5
 kill $kwin 2>/dev/null
+wait $kwin 2>/dev/null
+# Three virtual outputs with mixed scales and offsets. kwin_wayland --virtual makes equal outputs side by side and
+# writes kwinoutputconfig.json; the next start applies the scales and positions edited into it.
+multi_kwin() {
+    KWIN_COMPOSE=Q "$XDG_RUNTIME_DIR/kwin_wayland" --virtual --no-lockscreen --no-global-shortcuts --width 1280 --height 800 \
+        --output-count 3 --socket wayland-multi >"$XDG_RUNTIME_DIR/kwin-multi.log" 2>&1 &
+    kwin=$!
+    wait_for 20 test -S "$XDG_RUNTIME_DIR/wayland-multi" && wait_for 20 dbus-send --session --print-reply --dest=org.kde.KWin /KWin org.freedesktop.DBus.Peer.Ping
+}
+multi_kwin && sleep 1
+kill $kwin 2>/dev/null; wait $kwin 2>/dev/null
+python3 - "$XDG_CONFIG_HOME/kwinoutputconfig.json" <<'PY'
+import json, sys
+path = sys.argv[1]
+config = json.load(open(path))
+outputs = next(s for s in config if s["name"] == "outputs")["data"]
+setup = next(u for u in next(s for s in config if s["name"] == "setups")["data"] if len(u["outputs"]) == 3)["outputs"]
+scale = {"Virtual-0": 1, "Virtual-1": 1.5, "Virtual-2": 1.25}
+position = {"Virtual-0": (0, 0), "Virtual-1": (-853, 200), "Virtual-2": (128, 800)}
+for o in outputs:
+    o["scale"] = scale[o["connectorName"]]
+for s in setup:
+    x, y = position[outputs[s["outputIndex"]]["connectorName"]]
+    s["position"] = {"x": x, "y": y}
+json.dump(config, open(path, "w"))
+PY
+multi_kwin || fail "kwin_wayland with three outputs did not start"
+SNOWFALL_WINDOW_SOURCE=kwin XDG_CURRENT_DESKTOP=KDE "$DUMP" --wait 300 > "$XDG_RUNTIME_DIR/multi.json" 2>/dev/null
+check "three outputs: 100 % 1280x800, 150 % at (-853, 200) = 853x533 (rounded), 125 % below at (128, 800) = 1024x640" \
+    "sorted([s[k] for k in 'xywh'] for s in d['screens']) == [[-853, 200, 853, 533], [0, 0, 1280, 800], [128, 800, 1024, 640]]" "$XDG_RUNTIME_DIR/multi.json"
+check "the 150 % output's work area keeps KWin's fractional logical size (853.33 x 533.33)" \
+    "any(abs(s['available']['w'] - 1280 / 1.5) < 0.01 and abs(s['available']['h'] - 800 / 1.5) < 0.01 for s in d['screens'])" "$XDG_RUNTIME_DIR/multi.json"
+kill $kwin 2>/dev/null
 finish

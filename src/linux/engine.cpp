@@ -307,14 +307,35 @@ struct Engine::Impl {
             }
         }
         o.insert(QStringLiteral("windows"), windows);
+        // Per screen (simulation coordinates): its rectangle, where the ground lies and how much snow is on it, so
+        // multi-monitor tests can check each screen on its own.
         QJsonArray ground;
-        for (const ScreenInfo &sc : world.screens) {
+        for (size_t i = 0; i < world.screens.size(); ++i) {
+            const ScreenInfo &sc = world.screens[i];
+            const Drift *g = sim->ground(int(i));
             ground.append(QJsonObject{{QStringLiteral("groundY"), sc.groundY},
                                       {QStringLiteral("groundLeft"), sc.groundLeft},
                                       {QStringLiteral("groundRight"), sc.groundRight},
-                                      {QStringLiteral("hidden"), sc.hidden}});
+                                      {QStringLiteral("hidden"), sc.hidden},
+                                      {QStringLiteral("x"), sc.geometry.x},
+                                      {QStringLiteral("y"), sc.geometry.y},
+                                      {QStringLiteral("w"), sc.geometry.w},
+                                      {QStringLiteral("h"), sc.geometry.h},
+                                      {QStringLiteral("volume"), g ? g->totalVolume() : 0.0}});
         }
         o.insert(QStringLiteral("ground"), ground);
+        // One overlay surface per Qt screen: the area it covers (simulation coordinates) and its pixel ratio.
+        QJsonArray surfaceList;
+        for (const auto &s : surfaces) {
+            const Rect r = s->simRect();
+            surfaceList.append(QJsonObject{{QStringLiteral("x"), r.x},
+                                           {QStringLiteral("y"), r.y},
+                                           {QStringLiteral("w"), r.w},
+                                           {QStringLiteral("h"), r.h},
+                                           {QStringLiteral("dpr"), s->devicePixelRatio()},
+                                           {QStringLiteral("visible"), s->isVisible()}});
+        }
+        o.insert(QStringLiteral("surfaces"), surfaceList);
         return QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
     }
 };
