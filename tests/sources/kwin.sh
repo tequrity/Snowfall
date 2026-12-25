@@ -44,5 +44,35 @@ check "detected without SNOWFALL_WINDOW_SOURCE (XDG_CURRENT_DESKTOP=KDE)" "d['so
 loaded=$(dbus-send --session --print-reply --dest=org.kde.KWin /Scripting org.kde.kwin.Scripting.isScriptLoaded string:snowfall-windows | awk '/boolean/{print $2}')
 [ "$loaded" = false ] && ok "script unloaded when the source is destroyed" || fail "script still loaded after exit ($loaded)"
 grep -i "snowfall\|kwin-windows\|ReferenceError\|TypeError" "$XDG_RUNTIME_DIR/kwin.log" | head -5
-kill $kwin 2>/dev/null
+
+# Restarts (`kwin_x11 --replace`, a crash, kwin_wayland restarted by its wrapper): the new KWin has no Snowfall script.
+# dump-windows runs offscreen, so it outlives the compositor like a daemon on a reconnecting Wayland or on X11 would.
+echo $kwin > "$XDG_RUNTIME_DIR/kwin.pid"
+cat > "$XDG_RUNTIME_DIR/start-kwin.sh" <<SH
+KWIN_COMPOSE=Q "$XDG_RUNTIME_DIR/kwin_wayland" --virtual --no-lockscreen --no-global-shortcuts --width 1280 --height 800 \\
+    --socket wayland-snow >>"$XDG_RUNTIME_DIR/kwin.log" 2>&1 &
+echo \$! > "$XDG_RUNTIME_DIR/kwin.pid"
+for i in \$(seq 200); do dbus-send --session --print-reply --dest=org.kde.KWin /KWin org.freedesktop.DBus.Peer.Ping >/dev/null 2>&1 && break; sleep 0.1; done
+WAYLAND_DISPLAY=wayland-snow foot --app-id "\$1" --title "\$1" sleep 600 >/dev/null 2>&1 &
+sleep 1
+SH
+cat > "$XDG_RUNTIME_DIR/stop-kwin.sh" <<SH
+pid=\$(cat "$XDG_RUNTIME_DIR/kwin.pid"); kill \$pid
+while kill -0 \$pid 2>/dev/null; do sleep 0.1; done
+SH
+SNOWFALL_WINDOW_SOURCE=kwin XDG_CURRENT_DESKTOP=KDE "$DUMP" --wait 300 \
+    --then "sh $XDG_RUNTIME_DIR/stop-kwin.sh; sh $XDG_RUNTIME_DIR/start-kwin.sh three" --wait-after 5000 \
+    > "$XDG_RUNTIME_DIR/restart.json" 2>"$XDG_RUNTIME_DIR/restart.log"
+check "before the restart: the first KWin's windows" "d['valid'] and win(d,'one')" "$XDG_RUNTIME_DIR/restart.json"
+check "KWin restarted: the script is loaded into the new one, its windows are reported" \
+    "e['source'] == 'kwin' and e['valid'] and win(e,'three') and not win(e,'one')" "$XDG_RUNTIME_DIR/restart.json"
+# Login race: snowfall is up before KWin's D-Bus service (Plasma Wayland: no other source than "none" meanwhile).
+sh "$XDG_RUNTIME_DIR/stop-kwin.sh"
+XDG_CURRENT_DESKTOP=KDE XDG_SESSION_TYPE=wayland WAYLAND_DISPLAY=wayland-snow "$DUMP" --wait 300 \
+    --then "sh $XDG_RUNTIME_DIR/start-kwin.sh four" --wait-after 8000 > "$XDG_RUNTIME_DIR/late.json" 2>"$XDG_RUNTIME_DIR/late.log"
+cat "$XDG_RUNTIME_DIR/late.log"
+check "KWin not on the bus yet: none meanwhile" "d['source'] == 'none'" "$XDG_RUNTIME_DIR/late.json"
+check "KWin comes up later: switches to the kwin source with its windows" \
+    "e['source'] == 'kwin' and e['valid'] and win(e,'four')" "$XDG_RUNTIME_DIR/late.json"
+sh "$XDG_RUNTIME_DIR/stop-kwin.sh"
 finish

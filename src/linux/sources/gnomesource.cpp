@@ -5,6 +5,7 @@
 #include <QDBusConnectionInterface>
 #include <QDBusMessage>
 #include <QDBusReply>
+#include <QDBusServiceWatcher>
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
@@ -37,8 +38,23 @@ bool GnomeSource::start(QString *error)
     refresh();
     if (!snapshot().valid) {
         *error = QStringLiteral("the GNOME Shell extension did not answer GetWindows()");
+        m_bus.disconnect(QLatin1String(ServiceName), QLatin1String(ObjectPath), QLatin1String(Interface),
+                         QStringLiteral("WindowsChanged"), this, SLOT(onWindowsChanged(QString)));
         return false;
     }
+    // The extension goes away when it is disabled, when GNOME Shell restarts (X11: Alt+F2 r) or crashes, and comes
+    // back with a new owner. While it is away the windows can move unseen: drop the picture (the engine falls back
+    // to the screens, snow on the ground only) instead of keeping drifts on stale frames. When it is back, ask again:
+    // the extension only sends WindowsChanged on the next change.
+    m_watcher = std::make_unique<QDBusServiceWatcher>(QLatin1String(ServiceName), m_bus, QDBusServiceWatcher::WatchForOwnerChange);
+    connect(m_watcher.get(), &QDBusServiceWatcher::serviceOwnerChanged, this,
+            [this](const QString &, const QString &, const QString &newOwner) {
+                if (newOwner.isEmpty()) {
+                    publish(DesktopSnapshot{});
+                } else {
+                    refresh();
+                }
+            });
     return true;
 }
 

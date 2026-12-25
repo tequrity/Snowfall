@@ -1,14 +1,17 @@
 // GNOME Shell (Wayland or X11) through the companion extension in gnome-extension/snowfall@tequrity.github.io:
 // org.tequrity.snowfall.Gnome /org/tequrity/snowfall/Gnome GetWindows() → JSON, WindowsChanged(s) signal.
 // Without the running extension the source is unavailable (on Wayland a freshly installed extension is found by
-// GNOME Shell only after the next login).
+// GNOME Shell only after the next login). While the extension's bus name has no owner (disabled, the shell
+// restarting) the picture is dropped; a new owner is asked at once.
 #pragma once
 
 #include "cachedsource.h"
 
 #include <QDBusConnection>
+#include <QDBusServiceWatcher>
 
 #include <functional>
+#include <memory>
 
 namespace Snowfall::Linux
 {
@@ -40,6 +43,7 @@ protected:
 
 private:
     QDBusConnection m_bus;
+    std::unique_ptr<QDBusServiceWatcher> m_watcher;
 };
 
 inline constexpr const char *GnomeExtensionUuid = "snowfall@tequrity.github.io";

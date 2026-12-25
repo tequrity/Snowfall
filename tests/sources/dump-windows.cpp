@@ -1,8 +1,11 @@
 // Prints what a window source sees, for the integration scripts in this directory (and for debugging a desktop):
-//   dump-windows [--wait MS] [--then "shell command" [--wait-after MS]]
-// The source is chosen like the engine does (detectWindowSource; SNOWFALL_WINDOW_SOURCE forces one).
-// stdout: one JSON line per picture {"source", "knowsWindows", "valid", "windows", "screens"}; stderr: detection log.
+//   dump-windows [--wait MS] [--then "shell command" [--wait-after MS]]...
+// The source is chosen and supervised like the engine does it (SourceSupervisor: detection, then retries while it is
+// "none"; SNOWFALL_WINDOW_SOURCE forces one). --then may be repeated, each with its own --wait-after (the last one
+// given is reused); a picture is printed after the first wait and after every step.
+// stdout: one JSON line per picture {"source", "knowsWindows", "valid", "windows", "screens"}; stderr: the log.
 #include "shelljson.h"
+#include "supervisor.h"
 #include "windowsource.h"
 
 #include <QCommandLineParser>
@@ -51,17 +54,24 @@ int main(int argc, char **argv)
     p.addOption({QStringLiteral("wait-after"), QStringLiteral("Milliseconds to wait after --then."), QStringLiteral("ms"), QStringLiteral("500")});
     p.process(app);
 
-    QStringList log;
-    auto source = detectWindowSource(&log);
-    for (const QString &line : log) {
-        std::fprintf(stderr, "%s\n", qPrintable(line));
-    }
+    SourceSupervisor supervisor;
+    supervisor.start();
+    qsizetype logged = 0;
+    auto show = [&] {
+        const QStringList log = supervisor.log();
+        for (; logged < log.size(); ++logged) {
+            std::fprintf(stderr, "%s\n", qPrintable(log[logged]));
+        }
+        print(*supervisor.source());
+    };
     waitFor(p.value(QStringLiteral("wait")).toInt());
-    print(*source);
-    if (p.isSet(QStringLiteral("then"))) {
-        QProcess::execute(QStringLiteral("sh"), {QStringLiteral("-c"), p.value(QStringLiteral("then"))});
-        waitFor(p.value(QStringLiteral("wait-after")).toInt());
-        print(*source);
+    show();
+    const QStringList steps = p.values(QStringLiteral("then"));
+    const QStringList waits = p.values(QStringLiteral("wait-after"));
+    for (qsizetype i = 0; i < steps.size(); ++i) {
+        QProcess::execute(QStringLiteral("sh"), {QStringLiteral("-c"), steps[i]});
+        waitFor((waits.isEmpty() ? QStringLiteral("500") : waits.value(i, waits.last())).toInt());
+        show();
     }
     return 0;
 }

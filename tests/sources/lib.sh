@@ -9,13 +9,14 @@ export QT_QPA_PLATFORM=offscreen
 failures=0
 ok() { echo "ok: $*"; }
 fail() { echo "FAIL: $*"; failures=$((failures + 1)); }
-# check "description" 'python expression over d (first picture) and e (second picture, if any)' file
+# check "description" 'python expression over d (first picture), e (second picture, if any), pics (all)' file
 check() {
     if python3 - "$3" "$2" <<'PY'
 import json, sys
 lines = [json.loads(l) for l in open(sys.argv[1]) if l.strip().startswith('{')]
 d = lines[0] if lines else {}
 e = lines[1] if len(lines) > 1 else {}
+pics = lines
 def win(pic, title):
     return next((w for w in pic.get('windows', []) if title in w['caption']), None)
 def order(pic, *titles):

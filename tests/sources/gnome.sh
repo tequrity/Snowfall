@@ -46,11 +46,43 @@ check "frames have a size" "all(w['w'] > 100 and w['h'] > 100 for w in d['window
 check "a new window arrives through the WindowsChanged signal, on top" "win(e,'three') and order(e,'one','two','three')" "$out"
 XDG_CURRENT_DESKTOP=ubuntu:GNOME XDG_SESSION_TYPE=wayland "$DUMP" --wait 100 > "$XDG_RUNTIME_DIR/auto.json" 2>/dev/null
 check "detected without SNOWFALL_WINDOW_SOURCE (XDG_CURRENT_DESKTOP=ubuntu:GNOME)" "d['source'] == 'gnome'" "$XDG_RUNTIME_DIR/auto.json"
+# The extension switched off and on, and GNOME Shell restarting, while the source runs; and the extension coming up
+# after the source started (login race). dump-windows runs offscreen, so it outlives the shell.
+cat > "$XDG_RUNTIME_DIR/ext.sh" <<SH
+if [ "\$1" = on ]; then
+    gnome-extensions enable "$uuid" 2>/dev/null || gsettings set org.gnome.shell enabled-extensions "['$uuid']"
+    for i in \$(seq 100); do dbus-send --session --print-reply --dest=org.tequrity.snowfall.Gnome /org/tequrity/snowfall/Gnome org.tequrity.snowfall.Gnome.GetWindows >/dev/null 2>&1 && break; sleep 0.1; done
+else
+    gnome-extensions disable "$uuid" 2>/dev/null || gsettings set org.gnome.shell enabled-extensions "[]"
+    sleep 1
+fi
+SH
+SNOWFALL_WINDOW_SOURCE=gnome "$DUMP" --wait 300 --then "sh $XDG_RUNTIME_DIR/ext.sh off" --wait-after 1000 \
+    > "$XDG_RUNTIME_DIR/off.json" 2>/dev/null
+check "extension switched off while running: the picture is dropped (no drifts on stale frames)" \
+    "d['valid'] and win(d,'one') and not e['valid']" "$XDG_RUNTIME_DIR/off.json"
+XDG_CURRENT_DESKTOP=GNOME XDG_SESSION_TYPE=wayland "$DUMP" --wait 300 --then "sh $XDG_RUNTIME_DIR/ext.sh on" --wait-after 4000 \
+    > "$XDG_RUNTIME_DIR/late.json" 2>"$XDG_RUNTIME_DIR/late.log"
+check "extension switched on after the start: none first, then the gnome source with the windows" \
+    "d['source'] == 'none' and e['source'] == 'gnome' and e['valid'] and win(e,'one')" "$XDG_RUNTIME_DIR/late.json"
+cat > "$XDG_RUNTIME_DIR/restart.sh" <<SH
+kill $shell; while kill -0 $shell 2>/dev/null; do sleep 0.1; done
+gnome-shell --headless --no-x11 --virtual-monitor 1280x800 --wayland-display wayland-snow >"$XDG_RUNTIME_DIR/shell2.log" 2>&1 &
+echo \$! > "$XDG_RUNTIME_DIR/shell.pid"
+for i in \$(seq 400); do dbus-send --session --print-reply --dest=org.tequrity.snowfall.Gnome /org/tequrity/snowfall/Gnome org.tequrity.snowfall.Gnome.GetWindows >/dev/null 2>&1 && break; sleep 0.1; done
+WAYLAND_DISPLAY=wayland-snow foot --app-id five --title five sleep 600 >/dev/null 2>&1 &
+sleep 2
+SH
+SNOWFALL_WINDOW_SOURCE=gnome "$DUMP" --wait 300 --then "sh $XDG_RUNTIME_DIR/restart.sh" --wait-after 1500 \
+    > "$XDG_RUNTIME_DIR/restart.json" 2>/dev/null
+shell=$(cat "$XDG_RUNTIME_DIR/shell.pid" 2>/dev/null || echo "$shell")
+check "GNOME Shell restarted: the new shell's windows arrive" \
+    "d['valid'] and win(d,'one') and e['valid'] and win(e,'five') and not win(e,'one')" "$XDG_RUNTIME_DIR/restart.json"
 gnome-extensions disable "$uuid" 2>/dev/null || gsettings set org.gnome.shell enabled-extensions "[]"
 gone() { ! dbus-send --session --print-reply --dest=org.freedesktop.DBus / org.freedesktop.DBus.NameHasOwner string:org.tequrity.snowfall.Gnome | grep -q true; }
 wait_for 10 gone && ok "disabling the extension releases its bus name" || fail "bus name still owned after disable"
-if grep -E "Extension $uuid|JS ERROR" "$XDG_RUNTIME_DIR/shell.log" | grep -q .; then
-    fail "GNOME Shell logged errors from the extension:"; grep -A3 -E "Extension $uuid|JS ERROR" "$XDG_RUNTIME_DIR/shell.log" | head -10
+if grep -E "Extension $uuid|JS ERROR" "$XDG_RUNTIME_DIR"/shell*.log | grep -q .; then
+    fail "GNOME Shell logged errors from the extension:"; grep -A3 -E "Extension $uuid|JS ERROR" "$XDG_RUNTIME_DIR"/shell*.log | head -10
 else
     ok "no extension errors in the GNOME Shell log"
 fi

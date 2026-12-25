@@ -69,5 +69,37 @@ dbus-run-session -- sh -c 'true' >/dev/null 2>&1 # warm-up check that dbus works
 eval "$(dbus-launch --sh-syntax)"
 run_wm xfwm4 :91 xfwm4 --compositor=off
 run_wm openbox :92 openbox
+# One window manager replaced by another while the source runs (xfwm4 -> openbox -> xfwm4): the frames are rebuilt
+# by each new WM, and the source must follow them without a restart.
+replace_wm() {
+    Xvfb :93 -screen 0 1600x900x24 -nolisten tcp >"$XDG_RUNTIME_DIR/xvfb93.log" 2>&1 &
+    xvfb=$!
+    export DISPLAY=:93
+    wait_for 10 xdpyinfo || { fail "replace: Xvfb did not start"; return; }
+    xfwm4 --compositor=off >"$XDG_RUNTIME_DIR/replace-xfwm4.log" 2>&1 &
+    wait_for 10 sh -c 'xprop -root _NET_SUPPORTING_WM_CHECK | grep -q "window id"' || { fail "replace: xfwm4 did not start"; kill $xvfb; return; }
+    xterm -T one -geometry 80x20+100+100 -e sleep 600 &
+    wait_for 10 xdotool search --name '^one$'
+    sleep 0.5
+    one=$(xdotool search --name '^one$' | head -1)
+    wm_is() { xprop -id "$(xprop -root _NET_SUPPORTING_WM_CHECK | awk '{print $NF}')" _NET_WM_NAME | grep -qi "$1"; }
+    out=$XDG_RUNTIME_DIR/replace.json
+    SNOWFALL_WINDOW_SOURCE=x11 "$DUMP" --wait 300 \
+        --then "openbox --replace >$XDG_RUNTIME_DIR/replace-openbox.log 2>&1 & sleep 2; xdotool windowmove --sync $one 600 300; sleep 0.3" \
+        --wait-after 1500 > "$out" 2>/dev/null
+    check "replace: under xfwm4 'one' is reported" "d['valid'] and win(d,'one')" "$out"
+    wm_is openbox && ok "replace: openbox took over" || fail "replace: openbox did not take over"
+    check "replace: after openbox --replace the window is still reported and its move followed" \
+        "e['valid'] and win(e,'one') and abs(win(e,'one')['x'] - 600) < 30 and abs(win(e,'one')['y'] - 300) < 60" "$out"
+    SNOWFALL_WINDOW_SOURCE=x11 "$DUMP" --wait 300 \
+        --then "xfwm4 --replace --compositor=off >$XDG_RUNTIME_DIR/replace-xfwm4-2.log 2>&1 & sleep 2; xdotool windowmove --sync $one 200 150; sleep 0.3" \
+        --wait-after 1500 > "$out.back" 2>/dev/null
+    wm_is xfwm4 && ok "replace: xfwm4 took over again" || fail "replace: xfwm4 did not take over again"
+    check "replace: after xfwm4 --replace the window is still reported and its move followed" \
+        "e['valid'] and win(e,'one') and abs(win(e,'one')['x'] - 200) < 30 and abs(win(e,'one')['y'] - 150) < 60" "$out.back"
+    pkill -x xfwm4; pkill -x openbox; pkill -f 'xterm -T' 2>/dev/null
+    kill $xvfb 2>/dev/null; wait $xvfb 2>/dev/null
+}
+replace_wm
 kill "$DBUS_SESSION_BUS_PID" 2>/dev/null
 finish

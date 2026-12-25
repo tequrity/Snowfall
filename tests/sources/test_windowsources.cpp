@@ -7,12 +7,17 @@
 #include "kwinsource.h"
 #include "nonesource.h"
 #include "shelljson.h"
+#include "supervisor.h"
 #include "swayparse.h"
 #include "swaysource.h"
 #include "x11model.h"
 #include "x11source.h"
 
 #include <QDBusConnection>
+#include <QDBusConnectionInterface>
+#include <QDBusMessage>
+#include <QProcess>
+#include <QStandardPaths>
 #include <QDir>
 #include <QFile>
 #include <QJSEngine>
@@ -24,10 +29,12 @@
 #include <QMutex>
 #include <QRegularExpression>
 #include <QSemaphore>
+#include <QSet>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QThread>
+#include <QTimer>
 
 #include <atomic>
 #include <map>
@@ -274,6 +281,247 @@ QProcessEnvironment env(std::initializer_list<std::pair<const char *, const char
     }
     return e;
 }
+// ---- a private D-Bus daemon for the KWin and GNOME fakes (never the desktop's bus) ------------------------------
+class PrivateBus
+{
+public:
+    PrivateBus()
+    {
+        const QString exe = QStandardPaths::findExecutable(QStringLiteral("dbus-daemon"));
+        if (exe.isEmpty() || !m_dir.isValid()) {
+            return;
+        }
+        // No service directories: nothing can be activated on this bus.
+        QFile config(m_dir.filePath(QStringLiteral("bus.conf")));
+        if (!config.open(QIODevice::WriteOnly)) {
+            return;
+        }
+        config.write(QStringLiteral("<busconfig><type>session</type><listen>unix:dir=%1</listen>"
+                                    "<policy context=\"default\"><allow send_destination=\"*\" eavesdrop=\"true\"/>"
+                                    "<allow eavesdrop=\"true\"/><allow own=\"*\"/></policy></busconfig>")
+                         .arg(m_dir.path())
+                         .toUtf8());
+        config.close();
+        m_daemon.start(exe, {QStringLiteral("--config-file=") + config.fileName(), QStringLiteral("--nofork"), QStringLiteral("--print-address")});
+        if (!m_daemon.waitForStarted(3000)) {
+            return;
+        }
+        while (!m_daemon.canReadLine() && m_daemon.waitForReadyRead(3000)) {
+        }
+        m_address = QString::fromUtf8(m_daemon.readLine()).trimmed();
+        // dbus-daemon refuses clients whose uid has no passwd entry (a bare container): then the tests skip.
+        if (!m_address.isEmpty() && !connection(QStringLiteral("probe")).isConnected()) {
+            m_address.clear();
+        }
+    }
+    ~PrivateBus()
+    {
+        for (const QString &name : std::as_const(m_names)) {
+            QDBusConnection::disconnectFromBus(name);
+        }
+        m_daemon.kill();
+        m_daemon.waitForFinished(3000);
+    }
+    bool isValid() const
+    {
+        return !m_address.isEmpty();
+    }
+    QString address() const
+    {
+        return m_address;
+    }
+    /// A connection of the test itself (the sources' side).
+    QDBusConnection connection(const QString &name)
+    {
+        m_names << name;
+        return QDBusConnection::connectToBus(m_address, name);
+    }
+
+private:
+    QTemporaryDir m_dir;
+    QProcess m_daemon;
+    QString m_address;
+    QStringList m_names;
+};
+
+QString shellJson(const QString &caption)
+{
+    return QStringLiteral("{\"windows\":[{\"id\":\"%1\",\"x\":100,\"y\":200,\"w\":400,\"h\":300,\"appId\":\"test\",\"caption\":\"%1\","
+                          "\"normal\":true,\"minimized\":false,\"onCurrentDesktop\":true,\"fullscreen\":false,\"active\":true}],"
+                          "\"screens\":[{\"x\":0,\"y\":0,\"w\":1280,\"h\":800,\"available\":{\"x\":0,\"y\":0,\"w\":1280,\"h\":800}}]}")
+        .arg(caption);
+}
+
+// KWin's org.kde.kwin.Scripting as far as the KWin source uses it. A "loaded and started" script reports the
+// windows at once and then every `heartbeatMs`, like kwin-windows.js.
+class FakeKWinScripting : public QObject
+{
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "org.kde.kwin.Scripting")
+public:
+    FakeKWinScripting(QDBusConnection bus, QString caption, int heartbeatMs, QObject *parent)
+        : QObject(parent)
+        , m_bus(std::move(bus))
+        , m_caption(std::move(caption))
+        , m_heartbeat(this)
+    {
+        m_heartbeat.setInterval(heartbeatMs);
+        connect(&m_heartbeat, &QTimer::timeout, this, &FakeKWinScripting::report);
+    }
+    QAtomicInt loads = 0;
+
+public Q_SLOTS:
+    bool isScriptLoaded(const QString &plugin)
+    {
+        return m_loaded.contains(plugin);
+    }
+    int loadScript(const QString &, const QString &plugin)
+    {
+        m_loaded.insert(plugin);
+        loads.fetchAndAddRelaxed(1);
+        return 7;
+    }
+    bool unloadScript(const QString &plugin)
+    {
+        const bool was = m_loaded.remove(plugin);
+        if (m_loaded.isEmpty()) {
+            m_heartbeat.stop();
+        }
+        return was;
+    }
+    void start()
+    {
+        if (!m_loaded.isEmpty()) {
+            report();
+            m_heartbeat.start();
+        }
+    }
+
+private:
+    void report()
+    {
+        QDBusMessage m = QDBusMessage::createMethodCall(QLatin1String(KWinSource::ServiceName), QStringLiteral("/Windows"),
+                                                        QStringLiteral("org.tequrity.snowfall.Windows"), QStringLiteral("update"));
+        m << shellJson(m_caption);
+        m_bus.send(m);
+    }
+
+    QDBusConnection m_bus;
+    QString m_caption;
+    QSet<QString> m_loaded;
+    QTimer m_heartbeat;
+};
+
+// A KWin on the private bus, in its own thread (the source makes blocking calls to it).
+class FakeKWin
+{
+public:
+    FakeKWin(const QString &address, const QString &connectionName, const QString &caption, int heartbeatMs = 300)
+        : m_thread([=, this](QObject *owner) {
+            QDBusConnection bus = QDBusConnection::connectToBus(address, connectionName);
+            QObject::connect(owner, &QObject::destroyed, [connectionName] { QDBusConnection::disconnectFromBus(connectionName); });
+            scripting = new FakeKWinScripting(bus, caption, heartbeatMs, owner);
+            bus.registerObject(QStringLiteral("/Scripting"), scripting, QDBusConnection::ExportAllSlots);
+            bus.registerService(QStringLiteral("org.kde.KWin"));
+        })
+    {
+    }
+    /// Someone unloads our script (or it dies inside KWin): it stops reporting.
+    void unloadAll()
+    {
+        QMetaObject::invokeMethod(scripting, [this] { scripting->unloadScript(QLatin1String(KWinSource::PluginName)); },
+                                  Qt::BlockingQueuedConnection);
+    }
+    FakeKWinScripting *scripting = nullptr;
+
+private:
+    ServerThread m_thread;
+};
+
+class FakeGnomeExtension : public QObject
+{
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "org.tequrity.snowfall.Gnome")
+public:
+    using QObject::QObject;
+    QString json;
+
+public Q_SLOTS:
+    QString GetWindows()
+    {
+        return json;
+    }
+Q_SIGNALS:
+    void WindowsChanged(const QString &json);
+};
+
+// GNOME Shell with the companion extension on the private bus, in its own thread. Disabling the extension releases
+// its name and object, enabling exports them again (same connection, like the real shell).
+class FakeGnomeShell
+{
+public:
+    FakeGnomeShell(const QString &address, const QString &caption)
+        : m_thread([=, this](QObject *owner) {
+            m_bus = std::make_unique<QDBusConnection>(QDBusConnection::connectToBus(address, QStringLiteral("fake-gnome-shell")));
+            QObject::connect(owner, &QObject::destroyed, [] { QDBusConnection::disconnectFromBus(QStringLiteral("fake-gnome-shell")); });
+            extension = new FakeGnomeExtension(owner);
+            extension->json = shellJson(caption);
+            enableNow();
+        })
+    {
+    }
+    void setEnabled(bool on, const QString &caption = {})
+    {
+        QMetaObject::invokeMethod(extension, [=, this] {
+            if (on) {
+                if (!caption.isEmpty()) {
+                    extension->json = shellJson(caption);
+                }
+                enableNow();
+            } else {
+                m_bus->unregisterService(QLatin1String(GnomeSource::ServiceName));
+                m_bus->unregisterObject(QLatin1String(GnomeSource::ObjectPath));
+            }
+        }, Qt::BlockingQueuedConnection);
+    }
+    FakeGnomeExtension *extension = nullptr;
+
+private:
+    void enableNow()
+    {
+        m_bus->registerObject(QLatin1String(GnomeSource::ObjectPath), extension, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllSignals);
+        m_bus->registerService(QLatin1String(GnomeSource::ServiceName));
+    }
+    std::unique_ptr<QDBusConnection> m_bus;
+    ServerThread m_thread;
+};
+
+// A fake sway on `path` serving the recorded fixtures, with "float-two" renamed to `floating` (to tell instances apart).
+std::unique_ptr<ServerThread> fakeSway(const QString &path, const QString &floating)
+{
+    return std::make_unique<ServerThread>([path, floating](QObject *owner) {
+        QLocalServer::removeServer(path);
+        auto *server = new QLocalServer(owner);
+        server->listen(path);
+        const QByteArray tree = fixture("sway-tree.json").replace("float-two", floating.toUtf8());
+        QObject::connect(server, &QLocalServer::newConnection, server, [server, tree] {
+            while (QLocalSocket *c = server->nextPendingConnection()) {
+                auto buffer = std::make_shared<QByteArray>();
+                QObject::connect(c, &QLocalSocket::readyRead, c, [c, buffer, tree] {
+                    *buffer += c->readAll();
+                    quint32 type = 0;
+                    QByteArray payload;
+                    while (I3Ipc::takeMessage(*buffer, &type, &payload)) {
+                        c->write(I3Ipc::encode(type, type == I3Ipc::GetTree ? tree
+                                                   : type == I3Ipc::GetWorkspaces ? fixture("sway-workspaces.json")
+                                                   : type == I3Ipc::GetOutputs    ? fixture("sway-outputs.json")
+                                                                                  : QByteArray("{\"success\":true}")));
+                    }
+                });
+            }
+        });
+    });
+}
 } // namespace
 
 class TestWindowSources : public QObject
@@ -293,6 +541,7 @@ private Q_SLOTS:
     void i3IpcFramesSplitAndJoin();
     void swaySourceReadsAFakeIpcServer();
     void swaySourceFailsWithoutSocket();
+    void swaySourceReconnectsWhenTheServerRestarts();
 
     // hyprland
     void hyprlandOrdersByFloatingAndFocusHistory();
@@ -321,12 +570,15 @@ private Q_SLOTS:
     void kwinScriptPlasma6();
     void kwinScriptPlasma5();
     void kwinSourceFailsWithoutBus();
+    void kwinSourceReloadsItsScriptWhenKWinRestarts();
+    void kwinSourceReloadsAnUnloadedScript();
 
     // gnome
     void gnomeExtensionMetadata();
     void gnomeExtensionWithMockedShell();
     void gnomeFixtureParses();
     void gnomeSourceFailsWithoutBus();
+    void gnomeSourceDropsThePictureWhileTheExtensionIsOffAndRecovers();
     void gnomeInstallCopiesAndEnables();
     void gnomeInstallFallsBackToGsettings();
     void gnomeInstallReportsSwitchedOffExtensions();
@@ -337,6 +589,9 @@ private Q_SLOTS:
     void detectionOrder();
     void detectFallsThroughAndLogs();
     void detectAlwaysEndsWithNone();
+    void supervisorSwitchesToTheSessionSourceOnceItIsUp();
+    void supervisorKeepsAWorkingSource();
+    void supervisorDoesNotRetryWithoutABetterSource();
     void snapshotIsSafeAcrossThreads();
     void unchangedPictureIsNotRepublished();
     void adaptivePollSpeedsUpWhileThingsMove();
@@ -574,6 +829,23 @@ void TestWindowSources::swaySourceFailsWithoutSocket()
     QString error;
     QVERIFY(!source.start(&error));
     QVERIFY(error.contains(QLatin1String("cannot connect")));
+}
+
+void TestWindowSources::swaySourceReconnectsWhenTheServerRestarts()
+{
+    // i3 restarts in place on the same socket (`i3-msg restart`); every client connection is dropped meanwhile.
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("ipc.sock"));
+    auto server = fakeSway(path, QStringLiteral("before-restart"));
+    SwaySource source(path);
+    QString error;
+    QVERIFY2(source.start(&error), qPrintable(error));
+    QVERIFY(byCaption(source.snapshot(), QStringLiteral("before-restart")));
+    server.reset(); // the old instance is gone with all its connections
+    QTest::qWait(300);
+    QVERIFY2(byCaption(source.snapshot(), QStringLiteral("before-restart")), "the last picture stays while it is away");
+    server = fakeSway(path, QStringLiteral("after-restart"));
+    QTRY_VERIFY_WITH_TIMEOUT(byCaption(source.snapshot(), QStringLiteral("after-restart")), 5000);
 }
 
 // ================================================================================================ hyprland
@@ -1042,6 +1314,45 @@ void TestWindowSources::kwinSourceFailsWithoutBus()
     QVERIFY(!error.isEmpty());
 }
 
+void TestWindowSources::kwinSourceReloadsItsScriptWhenKWinRestarts()
+{
+    PrivateBus bus;
+    if (!bus.isValid()) {
+        QSKIP("no usable dbus-daemon");
+    }
+    auto kwin = std::make_unique<FakeKWin>(bus.address(), QStringLiteral("kwin-1"), QStringLiteral("first-kwin"));
+    KWinSource source(bus.connection(QStringLiteral("snowfall")));
+    QString error;
+    QVERIFY2(source.start(&error), qPrintable(error));
+    QVERIFY(byCaption(source.snapshot(), QStringLiteral("first-kwin")));
+    // `kwin_x11 --replace`, a crash, or kwin_wayland restarted by its wrapper: a new KWin without our script.
+    kwin.reset();
+    QTest::qWait(200);
+    QVERIFY2(byCaption(source.snapshot(), QStringLiteral("first-kwin")), "the last picture stays while KWin is away");
+    kwin = std::make_unique<FakeKWin>(bus.address(), QStringLiteral("kwin-2"), QStringLiteral("second-kwin"));
+    QTRY_VERIFY_WITH_TIMEOUT(byCaption(source.snapshot(), QStringLiteral("second-kwin")), 5000);
+    QCOMPARE(kwin->scripting->loads.loadRelaxed(), 1);
+}
+
+void TestWindowSources::kwinSourceReloadsAnUnloadedScript()
+{
+    PrivateBus bus;
+    if (!bus.isValid()) {
+        QSKIP("no usable dbus-daemon");
+    }
+    FakeKWin kwin(bus.address(), QStringLiteral("kwin"), QStringLiteral("window"));
+    KWinSource source(bus.connection(QStringLiteral("snowfall")));
+    QString error;
+    QVERIFY2(source.start(&error), qPrintable(error));
+    QCOMPARE(kwin.scripting->loads.loadRelaxed(), 1);
+    kwin.unloadAll(); // the heartbeat stops
+    QTRY_COMPARE_WITH_TIMEOUT(kwin.scripting->loads.loadRelaxed(), 2, 6000);
+    const int generation = source.generation();
+    QTRY_VERIFY_WITH_TIMEOUT(source.generation() > generation, 2000); // reporting again
+    QTest::qWait(1500);
+    QCOMPARE(kwin.scripting->loads.loadRelaxed(), 2); // a reporting script is left alone
+}
+
 // ================================================================================================ gnome
 
 void TestWindowSources::gnomeExtensionMetadata()
@@ -1200,6 +1511,25 @@ void TestWindowSources::gnomeSourceFailsWithoutBus()
     QVERIFY(!error.isEmpty());
 }
 
+void TestWindowSources::gnomeSourceDropsThePictureWhileTheExtensionIsOffAndRecovers()
+{
+    PrivateBus bus;
+    if (!bus.isValid()) {
+        QSKIP("no usable dbus-daemon");
+    }
+    FakeGnomeShell shell(bus.address(), QStringLiteral("before"));
+    GnomeSource source(bus.connection(QStringLiteral("snowfall")));
+    QString error;
+    QVERIFY2(source.start(&error), qPrintable(error));
+    QVERIFY(byCaption(source.snapshot(), QStringLiteral("before")));
+    // Disabled (or GNOME Shell restarting): windows may move unseen, so no drifts on stale frames.
+    shell.setEnabled(false);
+    QTRY_VERIFY_WITH_TIMEOUT(!source.snapshot().valid, 3000);
+    // Enabled again: the picture is asked for at once, not only on the extension's next change signal.
+    shell.setEnabled(true, QStringLiteral("after"));
+    QTRY_VERIFY_WITH_TIMEOUT(byCaption(source.snapshot(), QStringLiteral("after")), 3000);
+}
+
 namespace
 {
 struct FakeShell {
@@ -1355,6 +1685,64 @@ void TestWindowSources::detectAlwaysEndsWithNone()
     QVERIFY(!source->knowsWindows());
     QCOMPARE(log.last(), QStringLiteral("window source none: started"));
     QCOMPARE(log.size(), 3); // sway failed, scripted none failed, real none started
+}
+
+void TestWindowSources::supervisorSwitchesToTheSessionSourceOnceItIsUp()
+{
+    // Login autostart on Plasma Wayland: snowfall is up before KWin's D-Bus service.
+    std::atomic<bool> kwinUp{false};
+    std::atomic<int> kwinTries{0};
+    SourceSupervisor supervisor(env({{"XDG_CURRENT_DESKTOP", "KDE"}, {"XDG_SESSION_TYPE", "wayland"}, {"WAYLAND_DISPLAY", "wayland-0"}}),
+                                [&](const QString &name) -> std::unique_ptr<WindowSource> {
+                                    if (name == QLatin1String("kwin")) {
+                                        ++kwinTries;
+                                    }
+                                    return std::make_unique<ScriptedSource>(name, name == QLatin1String("none") || kwinUp);
+                                });
+    supervisor.setRetryIntervals(10, 40);
+    QSignalSpy changed(&supervisor, &SourceSupervisor::sourceChanged);
+    supervisor.start();
+    QCOMPARE(supervisor.source()->name(), QStringLiteral("none"));
+    QVERIFY(supervisor.retrying());
+    QTRY_VERIFY_WITH_TIMEOUT(kwinTries >= 4, 2000);
+    kwinUp = true;
+    QTRY_COMPARE_WITH_TIMEOUT(supervisor.source()->name(), QStringLiteral("kwin"), 2000);
+    QVERIFY(!supervisor.retrying());
+    QCOMPARE(changed.count(), 2); // detection, then the switch
+    const QStringList log = supervisor.log();
+    QCOMPARE(log.count(QStringLiteral("window source kwin: not here")), 1); // the same reason only once
+    QVERIFY2(log.last().startsWith(QLatin1String("window source kwin: started (retry ")), qPrintable(log.join(QLatin1Char('\n'))));
+    const int tries = kwinTries;
+    QTest::qWait(150);
+    QCOMPARE(kwinTries.load(), tries); // no more tries once it runs
+}
+
+void TestWindowSources::supervisorKeepsAWorkingSource()
+{
+    // Plasma on X11 before KWin's D-Bus service: the X11 source works (it waits for the EWMH lists itself).
+    std::atomic<int> tries{0};
+    SourceSupervisor supervisor(env({{"XDG_CURRENT_DESKTOP", "KDE"}, {"XDG_SESSION_TYPE", "x11"}, {"DISPLAY", ":0"}}),
+                                [&](const QString &name) -> std::unique_ptr<WindowSource> {
+                                    ++tries;
+                                    return std::make_unique<ScriptedSource>(name, name != QLatin1String("kwin"));
+                                });
+    supervisor.setRetryIntervals(10, 10);
+    supervisor.start();
+    QCOMPARE(supervisor.source()->name(), QStringLiteral("x11"));
+    QVERIFY(!supervisor.retrying());
+    QTest::qWait(60);
+    QCOMPARE(tries.load(), 2);
+}
+
+void TestWindowSources::supervisorDoesNotRetryWithoutABetterSource()
+{
+    SourceSupervisor supervisor(env({{"XDG_CURRENT_DESKTOP", "COSMIC"}, {"WAYLAND_DISPLAY", "wayland-0"}}),
+                                [](const QString &name) -> std::unique_ptr<WindowSource> {
+                                    return std::make_unique<ScriptedSource>(name, true);
+                                });
+    supervisor.start();
+    QCOMPARE(supervisor.source()->name(), QStringLiteral("none"));
+    QVERIFY(!supervisor.retrying());
 }
 
 namespace

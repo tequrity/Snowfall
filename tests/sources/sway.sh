@@ -48,5 +48,28 @@ if [ -n "${RECORD_FIXTURES:-}" ]; then
     swaymsg -t get_outputs -r > tests/sources/fixtures/sway-outputs.json
     ok "fixtures recorded"
 fi
-swaymsg exit >/dev/null 2>&1
+# Restarts. SWAYSOCK goes through a fixed path here, like i3's socket, which survives `i3-msg restart`: the source
+# must find the IPC when it appears after the start, and reconnect when the compositor behind it restarts.
+link=$XDG_RUNTIME_DIR/ipc-fixed.sock
+SWAYSOCK=$link XDG_CURRENT_DESKTOP=sway "$DUMP" --wait 300 --then "ln -sf '$SWAYSOCK' '$link'" --wait-after 3000 \
+    > "$XDG_RUNTIME_DIR/late.json" 2>"$XDG_RUNTIME_DIR/late.log"
+check "IPC socket missing at the start: screens only (none) meanwhile" "d['source'] == 'none'" "$XDG_RUNTIME_DIR/late.json"
+check "IPC socket appears later: switches to sway with its windows" \
+    "e['source'] == 'sway' and e['valid'] and win(e, 'tiled-one')" "$XDG_RUNTIME_DIR/late.json"
+cat > "$XDG_RUNTIME_DIR/restart.sh" <<SH
+SWAYSOCK=$link swaymsg exit >/dev/null 2>&1
+while ls "$SWAYSOCK" >/dev/null 2>&1; do sleep 0.1; done
+sway -c "$cfg" >"$XDG_RUNTIME_DIR/sway2.log" 2>&1 &
+for i in \$(seq 200); do ls $XDG_RUNTIME_DIR/sway-ipc.*.sock >/dev/null 2>&1 && break; sleep 0.1; done
+sock=\$(ls $XDG_RUNTIME_DIR/sway-ipc.*.sock 2>/dev/null | head -1)
+[ -n "\$sock" ] && ln -sf "\$sock" "$link"
+WAYLAND_DISPLAY=\$(ls $XDG_RUNTIME_DIR | grep '^wayland-[0-9]*\$' | head -1) foot --app-id after --title after-restart sleep 600 >/dev/null 2>&1 &
+sleep 1
+SH
+SWAYSOCK=$link SNOWFALL_WINDOW_SOURCE=sway "$DUMP" --wait 300 --then "sh $XDG_RUNTIME_DIR/restart.sh" --wait-after 4000 \
+    > "$XDG_RUNTIME_DIR/restart.json" 2>"$XDG_RUNTIME_DIR/restart.log"
+check "before the restart: the first instance's windows" "d['valid'] and win(d, 'tiled-one')" "$XDG_RUNTIME_DIR/restart.json"
+check "sway restarted on the same socket path: reconnected, the new instance's windows" \
+    "e['source'] == 'sway' and e['valid'] and win(e, 'after-restart') and not win(e, 'tiled-one')" "$XDG_RUNTIME_DIR/restart.json"
+SWAYSOCK=$link swaymsg exit >/dev/null 2>&1
 finish

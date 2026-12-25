@@ -8,7 +8,7 @@ if(PkgConfig_FOUND)
 endif()
 
 add_library(snowfallsources STATIC
-    cachedsource.cpp shelljson.cpp detect.cpp nonesource.cpp
+    cachedsource.cpp shelljson.cpp detect.cpp nonesource.cpp supervisor.cpp
     swayparse.cpp swaysource.cpp
     hyprparse.cpp hyprsource.cpp
     kwinsource.cpp gnomesource.cpp

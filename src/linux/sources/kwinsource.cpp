@@ -5,6 +5,7 @@
 #include <QDBusConnectionInterface>
 #include <QDBusMessage>
 #include <QDBusReply>
+#include <QDBusServiceWatcher>
 #include <QDir>
 #include <QEventLoop>
 #include <QFile>
@@ -35,6 +36,8 @@ private:
 namespace
 {
 constexpr int FirstReportTimeoutMs = 3000;
+constexpr int WatchdogMs = 1000;
+constexpr int SilenceMs = 3000; // three missed heartbeats
 
 QDBusMessage scripting(const QString &method, const QVariantList &args = {})
 {
@@ -48,7 +51,25 @@ QDBusMessage scripting(const QString &method, const QVariantList &args = {})
 KWinSource::KWinSource(QDBusConnection bus, QObject *parent)
     : CachedSource(parent)
     , m_bus(std::move(bus))
+    , m_watchdog(this)
 {
+    // The script dies with KWin (`kwin_x11 --replace`, a crash, kwin_wayland restarted by its wrapper) or can be
+    // unloaded behind our back. The script reports at least once a second; silence means: load it again.
+    m_watchdog.setInterval(WatchdogMs);
+    connect(&m_watchdog, &QTimer::timeout, this, [this] {
+        if (m_sinceReport.isValid() && m_sinceReport.elapsed() < SilenceMs) {
+            return;
+        }
+        if (!m_bus.interface()->isServiceRegistered(QStringLiteral("org.kde.KWin"))) {
+            return; // KWin is away: the last picture stays until the next one comes up (the watcher sees it)
+        }
+        const QDBusReply<bool> loaded = m_bus.call(scripting(QStringLiteral("isScriptLoaded"), {QLatin1String(PluginName)}), QDBus::Block, 1000);
+        if (!loaded.isValid() || !loaded.value()) {
+            QString ignored;
+            loadScript(&ignored);
+        }
+        m_sinceReport.restart(); // give the (re)loaded script time for its first report
+    });
 }
 
 KWinSource::~KWinSource()
@@ -64,6 +85,7 @@ QByteArray KWinSource::scriptSource()
 
 void KWinSource::receive(const QString &json)
 {
+    m_sinceReport.restart();
     QString error;
     DesktopSnapshot snap = parseShellJson(json.toUtf8(), &error);
     if (snap.valid) {
@@ -107,21 +129,11 @@ bool KWinSource::start(QString *error)
     }
     m_scriptFile->close();
 
-    const QString plugin = QLatin1String(PluginName);
-    const QDBusReply<bool> loaded = m_bus.call(scripting(QStringLiteral("isScriptLoaded"), {plugin}));
-    if (loaded.isValid() && loaded.value()) { // left over from a crashed run
-        m_bus.call(scripting(QStringLiteral("unloadScript"), {plugin}));
-    }
-    const QDBusReply<int> id = m_bus.call(scripting(QStringLiteral("loadScript"), {m_scriptFile->fileName(), plugin}));
-    if (!id.isValid() || id.value() < 0) {
-        *error = QStringLiteral("KWin refused the script: %1").arg(id.isValid() ? QStringLiteral("id %1").arg(id.value()) : id.error().message());
+    const int before = generation();
+    if (!loadScript(error)) {
         stop();
         return false;
     }
-    m_scriptLoaded = true;
-    const int before = generation();
-    m_bus.call(scripting(QStringLiteral("start"))); // runs every loaded, not yet running script
-
     if (generation() == before) {
         QEventLoop loop;
         QTimer::singleShot(FirstReportTimeoutMs, &loop, &QEventLoop::quit);
@@ -134,11 +146,42 @@ bool KWinSource::start(QString *error)
         stop();
         return false;
     }
+    m_kwinWatcher = std::make_unique<QDBusServiceWatcher>(QStringLiteral("org.kde.KWin"), m_bus,
+                                                          QDBusServiceWatcher::WatchForOwnerChange);
+    connect(m_kwinWatcher.get(), &QDBusServiceWatcher::serviceOwnerChanged, this,
+            [this](const QString &, const QString &, const QString &newOwner) {
+                m_scriptLoaded = false; // it died with the old KWin
+                if (!newOwner.isEmpty()) {
+                    QString ignored;
+                    loadScript(&ignored);
+                    m_sinceReport.restart();
+                }
+            });
+    m_watchdog.start();
+    return true;
+}
+
+bool KWinSource::loadScript(QString *error)
+{
+    const QString plugin = QLatin1String(PluginName);
+    const QDBusReply<bool> loaded = m_bus.call(scripting(QStringLiteral("isScriptLoaded"), {plugin}));
+    if (loaded.isValid() && loaded.value()) { // left over from a crashed run, or a half-dead one
+        m_bus.call(scripting(QStringLiteral("unloadScript"), {plugin}));
+    }
+    const QDBusReply<int> id = m_bus.call(scripting(QStringLiteral("loadScript"), {m_scriptFile->fileName(), plugin}));
+    if (!id.isValid() || id.value() < 0) {
+        *error = QStringLiteral("KWin refused the script: %1").arg(id.isValid() ? QStringLiteral("id %1").arg(id.value()) : id.error().message());
+        return false;
+    }
+    m_scriptLoaded = true;
+    m_bus.call(scripting(QStringLiteral("start"))); // runs every loaded, not yet running script
     return true;
 }
 
 void KWinSource::stop()
 {
+    m_watchdog.stop();
+    m_kwinWatcher.reset();
     if (m_scriptLoaded) {
         m_bus.call(scripting(QStringLiteral("unloadScript"), {QLatin1String(PluginName)}));
         m_scriptLoaded = false;

@@ -53,27 +53,9 @@ SwaySource::SwaySource(QString socketPath, QObject *parent)
     , m_requests(this)
     , m_events(this)
     , m_poll(this)
+    , m_reconnect(this)
 {
     connect(&m_poll, &AdaptivePoll::due, this, &SwaySource::refresh);
-}
-
-bool SwaySource::start(QString *error)
-{
-    if (m_path.isEmpty()) {
-        *error = QStringLiteral("SWAYSOCK is not set");
-        return false;
-    }
-    m_requests.connectToServer(m_path);
-    if (!m_requests.waitForConnected(TimeoutMs)) {
-        *error = QStringLiteral("cannot connect to %1: %2").arg(m_path, m_requests.errorString());
-        return false;
-    }
-    m_events.connectToServer(m_path);
-    if (!m_events.waitForConnected(TimeoutMs)) {
-        *error = QStringLiteral("cannot connect to %1: %2").arg(m_path, m_events.errorString());
-        return false;
-    }
-    m_events.write(I3Ipc::encode(I3Ipc::Subscribe, R"(["window","workspace","output"])"));
     connect(&m_events, &QLocalSocket::readyRead, this, [this] {
         m_eventBuffer += m_events.readAll();
         quint32 type = 0;
@@ -82,11 +64,69 @@ bool SwaySource::start(QString *error)
             scheduleRefresh(); // the subscribe reply and every event alike: re-read the whole picture
         }
     });
+    // i3 restarts in place (`i3-msg restart`) on the same socket, and sway may drop a client: reconnect, keeping the
+    // last picture meanwhile (the windows did not move because the IPC went away).
+    m_reconnect.setSingleShot(true);
+    connect(&m_reconnect, &QTimer::timeout, this, [this] {
+        QString ignored;
+        if (connectSockets(&ignored)) {
+            m_reconnectMs = ReconnectFirstMs;
+            refresh();
+            m_poll.start();
+        } else {
+            m_reconnectMs = std::min(m_reconnectMs * 2, ReconnectMaxMs);
+            m_reconnect.start(m_reconnectMs);
+        }
+    });
+    auto lost = [this] {
+        const bool connected = m_requests.state() == QLocalSocket::ConnectedState
+            && m_events.state() == QLocalSocket::ConnectedState;
+        if (m_started && !connected && !m_reconnect.isActive()) {
+            m_poll.stop();
+            m_reconnect.start(m_reconnectMs);
+        }
+    };
+    connect(&m_requests, &QLocalSocket::disconnected, this, lost, Qt::QueuedConnection);
+    connect(&m_events, &QLocalSocket::disconnected, this, lost, Qt::QueuedConnection);
+}
+
+bool SwaySource::connectSockets(QString *error)
+{
+    m_requests.abort();
+    m_events.abort();
+    m_eventBuffer.clear();
+    m_requests.connectToServer(m_path);
+    if (!m_requests.waitForConnected(TimeoutMs)) {
+        *error = QStringLiteral("cannot connect to %1: %2").arg(m_path, m_requests.errorString());
+        return false;
+    }
+    m_events.connectToServer(m_path);
+    if (!m_events.waitForConnected(TimeoutMs)) {
+        *error = QStringLiteral("cannot connect to %1: %2").arg(m_path, m_events.errorString());
+        m_requests.abort();
+        return false;
+    }
+    m_events.write(I3Ipc::encode(I3Ipc::Subscribe, R"(["window","workspace","output"])"));
+    return true;
+}
+
+bool SwaySource::start(QString *error)
+{
+    if (m_path.isEmpty()) {
+        *error = QStringLiteral("SWAYSOCK is not set");
+        return false;
+    }
+    if (!connectSockets(error)) {
+        return false;
+    }
     refresh();
     if (!snapshot().valid) {
         *error = QStringLiteral("sway did not answer get_tree / get_outputs");
+        m_requests.abort();
+        m_events.abort();
         return false;
     }
+    m_started = true;
     m_poll.start();
     return true;
 }
