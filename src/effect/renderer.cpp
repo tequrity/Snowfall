@@ -316,7 +316,7 @@ bool Renderer::ensureDriftShader()
     const OpenGlContext *ctx = OpenGlContext::currentContext();
     const QByteArray header = ctx && ctx->isOpenGLES() ? QByteArrayLiteral("#version 300 es\nprecision highp float;\n")
                                                        : QByteArrayLiteral("#version 140\n");
-    m_driftShader = ShaderManager::instance()->generateCustomShader(ShaderTrait::MapTexture, header + Shader::Vertex, header + Shader::Fragment);
+    m_driftShader = ShaderManager::instance()->generateCustomShader(ShaderTrait::MapTexture, header + Shader::Vertex, header + Shader::GlslFragmentHead + Shader::Body + Shader::GlslFragmentMain);
     if (!m_driftShader || !m_driftShader->isValid()) {
         qWarning("snowfall: drift shader failed, using the simple look");
         m_driftShader.reset();

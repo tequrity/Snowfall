@@ -1,19 +1,22 @@
-# Panel button ❄
+# Panel button ❄ (Linux)
 
 ## What it is
 
-A small snowflake on the panel that turns the snow on and off.
+A small snowflake on the KDE Plasma panel that turns the snow on and off.
 
 ## What you can do
 
 - **Click** — snow on / off (bright icon = snowing, faded = off).
 - **Middle-click** — open the settings window.
-- **Right-click** — *Налаштування снігу…*, *Струсити сніг з вікон*, *Перезапустити (підхопити нову версію)*, *Прибрати весь сніг*.
+- **Right-click** — <kbd>Snow settings…</kbd>, <kbd>Shake the snow off windows</kbd>,
+  <kbd>Restart (pick up a new version)</kbd>, <kbd>Clear all snow</kbd>.
+
+The button speaks the language chosen in the settings window.
 
 ## How to add it
 
-1. Right-click the panel → <kbd>Add or Manage Widgets…</kbd> (<kbd>Додати віджети…</kbd>).
-2. Search for **Снігопад**.
+1. Right-click the panel → <kbd>Add or Manage Widgets…</kbd>.
+2. Search for **Snowfall**.
 3. Drag it onto the panel.
 
 ## If something goes wrong

@@ -1,7 +1,14 @@
 #include "settings.h"
+#ifndef Q_OS_WIN
+#include "kconfigstore.h"
+#endif
+#include "qsettingsstore.h"
 
+#ifndef Q_OS_WIN
 #include <KConfig>
 #include <KConfigGroup>
+#endif
+#include <QFile>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -11,12 +18,13 @@ class TestSettings : public QObject
 {
     Q_OBJECT
 private Q_SLOTS:
+#ifndef Q_OS_WIN
     void missingConfigGivesDefaults()
     {
         QTemporaryDir dir;
         KConfig cfg(dir.filePath(QStringLiteral("snowfallrc")), KConfig::SimpleConfig);
         Settings s;
-        s.load(cfg.group(configGroupName()));
+        s.load(KConfigStore(cfg.group(configGroupName())));
         QCOMPARE(s, Settings());
     }
     void saveThenLoadRoundTrips()
@@ -29,12 +37,13 @@ private Q_SLOTS:
         s.accumulateMode = AccumulateMode::InactiveOnly;
         s.layer = SnowLayer::BehindWindows;
         s.theme = Theme::Dark;
-        KConfigGroup g = cfg.group(configGroupName());
+        s.language = Language::Ukrainian;
+        KConfigStore g(cfg.group(configGroupName()));
         s.save(g);
-        cfg.sync();
+        g.sync();
         KConfig again(dir.filePath(QStringLiteral("snowfallrc")), KConfig::SimpleConfig);
         Settings l;
-        l.load(again.group(configGroupName()));
+        l.load(KConfigStore(again.group(configGroupName())));
         QCOMPARE(l, s);
     }
     void outOfRangeValuesAreClamped()
@@ -45,11 +54,13 @@ private Q_SLOTS:
         g.writeEntry("Density", 99999.0);
         g.writeEntry("WindGustiness", -3.0);
         g.writeEntry("AccumulateMode", 42);
+        g.writeEntry("Language", 7);
         Settings s;
-        s.load(g);
+        s.load(KConfigStore(g));
         QCOMPARE(s.density, 500.0);
         QCOMPARE(s.windGustiness, 0.0);
         QCOMPARE(s.accumulateMode, AccumulateMode::AllWindows);
+        QCOMPARE(s.language, Language::English);
     }
     void migrationStampsVersionAndKeepsUserValues()
     {
@@ -57,10 +68,11 @@ private Q_SLOTS:
         KConfig cfg(dir.filePath(QStringLiteral("snowfallrc")), KConfig::SimpleConfig);
         KConfigGroup g = cfg.group(configGroupName());
         g.writeEntry("Density", 250.0); // a v0 config: no ConfigVersion key
-        QVERIFY(Settings::migrate(g));
+        KConfigStore st(g);
+        QVERIFY(Settings::migrate(st));
         QCOMPARE(g.readEntry("ConfigVersion", 0), Settings::CurrentConfigVersion);
         QCOMPARE(g.readEntry("Density", 0.0), 250.0);
-        QVERIFY(!Settings::migrate(g)); // idempotent
+        QVERIFY(!Settings::migrate(st)); // idempotent
     }
     void newKeysGetDefaultsWithoutOverwritingOldOnes()
     {
@@ -69,9 +81,48 @@ private Q_SLOTS:
         KConfigGroup g = cfg.group(configGroupName());
         g.writeEntry("FallSpeed", 2.0);
         Settings s;
-        s.load(g);
+        s.load(KConfigStore(g));
         QCOMPARE(s.fallSpeed, 2.0);
         QCOMPARE(s.maxDriftHeight, Settings().maxDriftHeight);
+    }
+#endif
+    // The Windows version keeps the same keys in an INI file (QSettings).
+    void iniStoreRoundTripsAllValues()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("snowfall.ini"));
+        Settings s;
+        s.density = 333;
+        s.groundEnabled = false;
+        s.accumulateMode = AccumulateMode::ActiveOnly;
+        s.theme = Theme::Light;
+        s.language = Language::English;
+        {
+            QSettingsStore st(path);
+            s.save(st);
+            st.sync();
+        }
+        QSettingsStore again(path);
+        Settings l;
+        l.load(again);
+        QCOMPARE(l, s);
+    }
+    void iniStoreMigratesAndClampsLikeKConfig()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("snowfall.ini"));
+        {
+            QFile f(path);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("[General]\nDensity=99999\nGroundEnabled=false\n"); // a hand-edited v0 file
+        }
+        QSettingsStore st(path);
+        QVERIFY(Settings::migrate(st));
+        QVERIFY(!Settings::migrate(st));
+        Settings s;
+        s.load(st);
+        QCOMPARE(s.density, 500.0);
+        QCOMPARE(s.groundEnabled, false);
     }
 };
 

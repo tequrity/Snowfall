@@ -3,10 +3,10 @@
 
 #include <QString>
 
-class KConfigGroup;
-
 namespace Snowfall
 {
+
+class SettingsStore;
 
 enum class AccumulateMode {
     AllWindows = 0,
@@ -24,6 +24,12 @@ enum class Theme {
     System = 0,
     Light = 1,
     Dark = 2,
+};
+
+// English unless the person chooses Ukrainian (the system language is deliberately not followed).
+enum class Language {
+    English = 1,
+    Ukrainian = 2,
 };
 
 struct Settings {
@@ -49,16 +55,19 @@ struct Settings {
     SnowLayer layer = SnowLayer::AboveWindows;
     bool hideOverFullscreen = true;
     Theme theme = Theme::System; // settings app only
+    Language language = Language::English; // settings app, tray and CLI
+    // Updates
+    bool checkUpdates = true; // ask GitHub once a day whether a newer release exists
 
     /// Clamp every value into its valid range (protects against hand-edited configs).
     void sanitize();
 
-    void load(const KConfigGroup &group);
-    void save(KConfigGroup &group) const;
+    void load(const SettingsStore &store);
+    void save(SettingsStore &store) const;
 
-    /// Bring an older config group to CurrentConfigVersion without touching user values.
-    /// Returns true if the group was changed.
-    static bool migrate(KConfigGroup &group);
+    /// Bring an older config to CurrentConfigVersion without touching user values.
+    /// Returns true if the store was changed.
+    static bool migrate(SettingsStore &store);
 
     bool operator==(const Settings &) const = default;
 };

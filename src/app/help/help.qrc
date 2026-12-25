@@ -1,5 +1,8 @@
 <RCC>
     <qresource prefix="/help">
         <file>settings_uk.html</file>
+        <file>settings_uk_windows.html</file>
+        <file>settings_en.html</file>
+        <file>settings_en_windows.html</file>
     </qresource>
 </RCC>

@@ -1,6 +1,42 @@
-add_library(snowfallui OBJECT effectcontrol.cpp userinstall.cpp settingswindow.cpp help/help.qrc)
+# Translations: translations/snowfall_<lang>.ts compiled to .qm and built into the program together with Qt's own
+# translation for the language (standard buttons and dialogs). Update the .ts files: ./snowfall.sh translations
+function(snowfall_add_translations target)
+    qt_add_lrelease(${target} TS_FILES ${CMAKE_SOURCE_DIR}/translations/snowfall_uk.ts QM_FILES_OUTPUT_VARIABLE qm)
+    set(qtqm "${QT6_INSTALL_PREFIX}/${QT6_INSTALL_TRANSLATIONS}/qtbase_uk.qm")
+    if(EXISTS "${qtqm}")
+        configure_file("${qtqm}" "${CMAKE_CURRENT_BINARY_DIR}/qtbase_uk.qm" COPYONLY)
+        list(APPEND qm "${CMAKE_CURRENT_BINARY_DIR}/qtbase_uk.qm")
+    else()
+        message(WARNING "qtbase_uk.qm not found in ${QT6_INSTALL_PREFIX}/${QT6_INSTALL_TRANSLATIONS}: Qt's standard buttons stay English")
+    endif()
+    qt_add_resources(${target} snowfall_i18n PREFIX /i18n BASE ${CMAKE_CURRENT_BINARY_DIR} FILES ${qm})
+endfunction()
+
+if(WIN32)
+    # OBJECT, not STATIC: Qt resources (help, icons) in a static library would never be registered.
+    add_library(snowfallui OBJECT settingsfile.cpp language.cpp updater.cpp settingswindow.cpp controlchannel.cpp
+        ${CMAKE_SOURCE_DIR}/src/windows/trayapp.cpp help/help.qrc ${CMAKE_SOURCE_DIR}/packaging/windows/icons.qrc)
+    target_include_directories(snowfallui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/src/windows)
+    target_link_libraries(snowfallui PUBLIC snowfallcore snowfallwin Qt6::Widgets Qt6::Network)
+    snowfall_add_translations(snowfallui)
+
+    configure_file(${CMAKE_SOURCE_DIR}/packaging/windows/snowfall.rc.in ${CMAKE_CURRENT_BINARY_DIR}/snowfall.rc @ONLY)
+    # snowfall.exe: the tray app (no console window)
+    add_executable(snowfall-app WIN32 main.cpp ${CMAKE_CURRENT_BINARY_DIR}/snowfall.rc)
+    set_target_properties(snowfall-app PROPERTIES OUTPUT_NAME snowfall RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+    target_link_libraries(snowfall-app PRIVATE snowfallui)
+    # snowfall-cli.exe, shipped as snowfall.com: same program for terminals (cmd/PowerShell pick .com before .exe)
+    add_executable(snowfall-cli main.cpp ${CMAKE_CURRENT_BINARY_DIR}/snowfall.rc)
+    set_target_properties(snowfall-cli PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+    target_compile_definitions(snowfall-cli PRIVATE SNOWFALL_CONSOLE)
+    target_link_libraries(snowfall-cli PRIVATE snowfallui)
+    return()
+endif()
+
+add_library(snowfallui OBJECT effectcontrol.cpp userinstall.cpp settingsfile.cpp language.cpp updater.cpp settingswindow.cpp help/help.qrc)
 target_include_directories(snowfallui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(snowfallui PUBLIC snowfallcore Qt6::Widgets Qt6::DBus KF6::ConfigCore)
+target_link_libraries(snowfallui PUBLIC snowfallcore Qt6::Widgets Qt6::DBus Qt6::Network KF6::ConfigCore)
+snowfall_add_translations(snowfallui)
 
 add_executable(snowfall-app main.cpp)
 set_target_properties(snowfall-app PROPERTIES OUTPUT_NAME snowfall RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)

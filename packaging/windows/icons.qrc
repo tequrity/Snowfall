@@ -1,0 +1,10 @@
+<RCC>
+    <qresource prefix="/icons">
+        <file alias="snowfall-16.png">icons/snowfall-16.png</file>
+        <file alias="snowfall-24.png">icons/snowfall-24.png</file>
+        <file alias="snowfall-32.png">icons/snowfall-32.png</file>
+        <file alias="snowfall-48.png">icons/snowfall-48.png</file>
+        <file alias="snowfall-64.png">icons/snowfall-64.png</file>
+        <file alias="snowfall-256.png">icons/snowfall-256.png</file>
+    </qresource>
+</RCC>

@@ -1,5 +1,7 @@
 #include "snowfalleffect.h"
 
+#include "kconfigstore.h"
+
 #include <core/output.h>
 #include <effect/effecthandler.h>
 #include <effect/effectwindow.h>
@@ -144,7 +146,8 @@ void SnowfallEffect::reconfigure(ReconfigureFlags)
 {
     KSharedConfig::Ptr config = KSharedConfig::openConfig(configFileName(), KConfig::SimpleConfig);
     config->reparseConfiguration();
-    m_settings.load(config->group(configGroupName()));
+    const KConfigStore store(config->group(configGroupName()));
+    m_settings.load(store);
     m_sim.configure(m_settings);
     effects->addRepaintFull();
 }

@@ -1,0 +1,32 @@
+// Icon and version information of snowfall.exe / snowfall.com (Properties -> Details in Explorer).
+#include <winver.h>
+
+IDI_ICON1 ICON "@CMAKE_SOURCE_DIR@/packaging/windows/snowfall.ico"
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,@PROJECT_VERSION_PATCH@,0
+PRODUCTVERSION @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,@PROJECT_VERSION_PATCH@,0
+FILEFLAGSMASK 0x3fL
+FILEFLAGS 0x0L
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+FILESUBTYPE 0x0L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "042204b0"
+        BEGIN
+            VALUE "CompanyName", "tequrity"
+            VALUE "FileDescription", "Snowfall"
+            VALUE "FileVersion", "@SNOWFALL_VERSION@"
+            VALUE "InternalName", "snowfall"
+            VALUE "OriginalFilename", "snowfall.exe"
+            VALUE "ProductName", "Snowfall"
+            VALUE "ProductVersion", "@SNOWFALL_VERSION@"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0422, 1200
+    END
+END

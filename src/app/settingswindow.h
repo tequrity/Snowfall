@@ -1,12 +1,14 @@
 // The "Snowfall" settings window: every change is applied to the running effect immediately.
 #pragma once
 
-#include "effectcontrol.h"
+#include "snowbackend.h"
 #include "settings.h"
+#include "updater.h"
 
 #include <QWidget>
 
 #include <functional>
+#include <memory>
 
 class QCheckBox;
 class QComboBox;
@@ -33,9 +35,15 @@ public:
     /// Replace values in the form (used by "Reset" and tests); triggers saving.
     void setSettings(const Settings &s);
     bool isHelpVisible() const;
+    /// Check for a newer version now (also done when the window opens, if enabled).
+    void checkForUpdates();
     void setHelpVisible(bool visible);
     /// Apply light/dark/system palette to the whole application.
     static void applyTheme(Theme theme);
+
+Q_SIGNALS:
+    /// The interface language was changed and is already applied: the owner replaces this window with a new one.
+    void languageChanged();
 
 protected:
     void keyPressEvent(QKeyEvent *event) override;
@@ -58,7 +66,8 @@ private:
     void offerUserInstall();
 
     Settings m_settings;
-    EffectControl m_control;
+    std::unique_ptr<SnowBackend> m_backend = createBackend();
+    SnowBackend &m_control = *m_backend;
     QTimer *m_saveTimer = nullptr;
     QTimer *m_stateTimer = nullptr;
     QPushButton *m_toggle = nullptr;
@@ -71,6 +80,13 @@ private:
     QComboBox *m_mode = nullptr;
     QComboBox *m_layer = nullptr;
     QComboBox *m_theme = nullptr;
+    QComboBox *m_language = nullptr;
+    QCheckBox *m_autoUpdate = nullptr;
+    QPushButton *m_checkUpdate = nullptr;
+    QPushButton *m_installUpdate = nullptr;
+    QLabel *m_updateState = nullptr;
+    Updater *m_updater = nullptr;
+    ReleaseInfo m_release;
     QCheckBox *m_ground = nullptr;
     QCheckBox *m_fullscreen = nullptr;
     std::vector<std::function<void()>> m_syncers; // push m_settings values into widgets

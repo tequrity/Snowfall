@@ -1,8 +1,12 @@
 # Architecture
 
+Two systems, one program: the physics, the settings window, the CLI and the drift shader are shared. On Linux KWin
+draws the snow (an effect); on Windows Snowfall draws it itself in click-through overlay windows.
+
 ```
-src/core/     pure logic, no KWin / OpenGL — unit tested
-  settings    snowfallrc ⇄ Settings, ranges, config migrations
+src/core/     pure logic, no KWin / OpenGL / Win32 — unit tested
+  settings    Settings ⇄ a SettingsStore (KConfigStore: ~/.config/snowfallrc; QSettingsStore: snowfall.ini), ranges, migrations
+  i18n.h      I18n::tr — every user-visible text, one translation context "snowfall"
   wind        smooth swing + random gusts (strength, gustiness, direction)
   drift       per-edge heightmap in 2 px columns: add, settle (diffusion + angle of repose + end caps), melt, shake
   shake       window position → smoothed velocity/acceleration → fraction of the drift that comes off
@@ -15,10 +19,56 @@ src/effect/   loader.cpp → snowfall.so (what KWin loads; opens the newest libs
                   steps it once per presentation time, paints, exposes D-Bus /Snowfall (org.tequrity.Snowfall)
   renderer        OpenGL: one premultiplied sprite texture for flakes (4 alpha buckets → 4 draw calls),
                   a vertical profile texture for drifts (soft rim + shaded body)
-src/app/      `snowfall` binary: CLI + Qt Widgets settings window, EffectControl (KWin D-Bus), UserInstall (AppImage)
-plasmoid/     panel button (QML), runs `snowfall toggle|status|shake|clear`
-tests/        Qt Test units; tests/nested — nested KWin runner, smoke test, screenshots; tests/package — clean .deb install
+src/app/      `snowfall` binary: CLI + Qt Widgets settings window, shared by both systems
+  snowbackend     SnowBackend: what the window and CLI need (on/off, restart, reconfigure, shake, clear, stats)
+  effectcontrol   Linux SnowBackend: KWin over D-Bus
+  controlchannel  Windows: ControlServer in the tray process, ChannelBackend for the CLI (QLocalSocket, one JSON line
+                  per request, channel `snowfall-<user>`)
+  settingsfile    which settings file: snowfallrc / %APPDATA%\Snowfall\snowfall.ini / data\snowfall.ini (portable)
+  language        English / Ukrainian: loads translations/snowfall_uk.qm and Qt's qtbase_uk.qm (both built in)
+  userinstall     AppImage install into the home folder (Linux)
+src/windows/  the Windows engine (static library snowfallwin) and the tray app
+  desktopmodel    DesktopSnapshot (windows top→bottom, monitors) → DesktopWorld for the Simulation: which windows collect
+                  snow, ground = top of the taskbar (rcWork), fullscreen detection, DPI scaling of the settings
+  desktopwatcher  Win32: EnumWindows, DWM frame bounds and cloaking, EnumDisplayMonitors
+  d3drenderer     Direct3D 11 (hardware, WARP fallback): flakes as instanced sprites, drifts with the shared shader body
+                  compiled as HLSL (D3DCompile)
+  engine          render thread: one topmost, click-through, layered overlay per monitor (DXGI composition swapchain +
+                  DirectComposition, premultiplied alpha), paced by DwmFlush; window drifts are clipped to the visible
+                  parts of each top edge, because an overlay is above every window
+  trayapp         QSystemTrayIcon ❄, menu, autostart (HKCU Run), one instance, serves the control channel
+translations/ snowfall_uk.ts (Qt Linguist); `./snowfall.sh translations` refreshes it
+plasmoid/     Linux panel button (QML), runs `snowfall toggle|status --json|shake|clear`; language from `status --json`
+packaging/windows/  Inno Setup script, icons, version resource, build.ps1 / provision.ps1 (run in the Windows VM)
+scripts/winvm.sh    host side of the Windows VM: start/stop, ssh, copy files, run a job as a scheduled task, screenshots
+tests/        Qt Test units; tests/nested — nested KWin runner, smoke test, screenshots; tests/package — clean .deb install;
+              tests/windows — installer, desktop and CLI checks in the Windows VM
 ```
+
+## Windows: what differs from KWin
+
+- **No compositor plugin.** Each monitor gets a `WS_EX_LAYERED | TRANSPARENT | TOPMOST | NOACTIVATE` window that
+  passes every click through (`WM_NCHITTEST → HTTRANSPARENT`) and is re-raised to the top every 500 ms.
+- **Knowing the windows.** Every frame `captureDesktop()` lists visible, non-cloaked, non-minimised top-level windows
+  in z-order with their DWM frame bounds; `buildWorld()` turns that into the Simulation's windows and screens.
+  Windows that close are dropped with their drift.
+- **Occlusion.** KWin paints a drift right after its window, so windows above cover it. An overlay is above
+  everything, so each window drift is scissor-clipped to `Simulation::visibleTopEdge` segments instead.
+- **"Behind windows"** is not offered on Windows (the overlay cannot be put between the wallpaper and the windows
+  without undocumented tricks).
+- **DPI.** The process is per-monitor DPI aware; sizes and speeds are scaled by the primary monitor's scale so
+  125 % / 150 % look like 100 %.
+- **Two executables.** `snowfall.exe` (GUI subsystem: tray, settings) and `snowfall.com` (console subsystem, the same
+  code) so `snowfall status` in a terminal prints and returns an exit code.
+
+## Languages
+
+Source texts are English. `Language` in the settings (1 English — the default, 2 Ukrainian; the system language is not followed) is applied at start by
+`applyStoredLanguage()` in every entry point (window, tray, CLI). Changing it in the window saves it, applies it and
+emits `languageChanged()`; the owner (Linux `main`, Windows `TrayController`) opens a new window at the same place
+and deletes the old one, and the tray rebuilds its menu. The Linux panel button is QML without access to the
+settings file, so it reads `"language"` from `snowfall status --json`. The Windows installer is bilingual too
+(Inno Setup `[CustomMessages]`) and passes its language to the program on the first install.
 
 ## Frame flow inside KWin
 
@@ -33,8 +83,11 @@ tests/        Qt Test units; tests/nested — nested KWin runner, smoke test, sc
 
 ## Settings flow
 
-Settings window → writes `~/.config/snowfallrc` (debounced 150 ms) → D-Bus `org.kde.KWin /Effects reconfigureEffect snowfall`
+Linux: settings window → writes `~/.config/snowfallrc` (debounced 150 ms) → D-Bus `org.kde.KWin /Effects reconfigureEffect snowfall`
 → effect re-reads the file. On/off is `loadEffect`/`unloadEffect` plus `kwinrc [Plugins] snowfallEnabled` for the next login.
+
+Windows: the settings window lives in the tray process; it writes `snowfall.ini` and calls the in-process backend,
+which hands the new Settings to the render thread. On/off is remembered as `Enabled` in the same file.
 
 ## Why nested KWin for development
 
@@ -55,3 +108,7 @@ under linear filtering) and draws one quad per drift with `src/effect/snowshader
 bump-mapped clumps, wrap lighting, subsurface tint, overhang, contact shadow and glints, all in local px. GLSL
 header: `#version 300 es` on GLES, `#version 140` otherwise. On a shader failure it falls back to the 1.2.0 geometry
 path (`drawDriftFallback`).
+
+Since 1.4.0 the shader body (`snowshader.h` → `Body`) is written in the common subset of GLSL and HLSL; a small
+GLSL or HLSL head (type aliases, `mix`→`lerp`, the heights sampler) is put in front of it, so both systems draw the
+same snow. The GLSL result was checked to be pixel-identical to 1.3.x.

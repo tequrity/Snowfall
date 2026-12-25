@@ -1,8 +1,12 @@
 #include "settingswindow.h"
-#include "userinstall.h"
+#include "i18n.h"
+#include "language.h"
+#include "updater.h"
 
-#include <KConfigGroup>
-#include <KSharedConfig>
+#include "settingsfile.h"
+#ifndef Q_OS_WIN
+#include "userinstall.h"
+#endif
 
 #include <QApplication>
 #include <QCheckBox>
@@ -48,9 +52,9 @@ QString px(double v)
 QString direction(double v)
 {
     if (std::abs(v) < 0.05) {
-        return QStringLiteral("в обидва боки");
+        return I18n::tr("both ways");
     }
-    return QStringLiteral("%1 %2 %").arg(v < 0 ? QStringLiteral("вліво") : QStringLiteral("вправо")).arg(std::lround(std::abs(v) * 100));
+    return QStringLiteral("%1 %2 %").arg(v < 0 ? I18n::tr("to the left") : I18n::tr("to the right")).arg(std::lround(std::abs(v) * 100));
 }
 
 QPalette darkPalette()
@@ -96,8 +100,15 @@ QPalette lightPalette()
 
 QString helpHtml()
 {
-    QFile f(QStringLiteral(":/help/settings_uk.html"));
-    f.open(QIODevice::ReadOnly);
+    const QString lang = currentLanguage() == Language::Ukrainian ? QStringLiteral("uk") : QStringLiteral("en");
+#ifdef Q_OS_WIN
+    QFile f(QStringLiteral(":/help/settings_%1_windows.html").arg(lang));
+#else
+    QFile f(QStringLiteral(":/help/settings_%1.html").arg(lang));
+#endif
+    if (!f.open(QIODevice::ReadOnly)) {
+        return QString();
+    }
     return QString::fromUtf8(f.readAll());
 }
 } // namespace
@@ -125,15 +136,16 @@ void SettingsWindow::applyTheme(Theme theme)
 SettingsWindow::SettingsWindow(QWidget *parent)
     : QWidget(parent)
 {
-    setWindowTitle(QStringLiteral("Снігопад %1 — налаштування").arg(QStringLiteral(SNOWFALL_VERSION)));
+    setWindowTitle(I18n::tr("Snowfall %1 — settings").arg(QStringLiteral(SNOWFALL_VERSION)));
     setWindowIcon(QIcon::fromTheme(QStringLiteral("org.tequrity.snowfall"), QIcon::fromTheme(QStringLiteral("weather-snow"))));
 
-    KSharedConfig::Ptr config = KSharedConfig::openConfig(configFileName(), KConfig::SimpleConfig);
-    KConfigGroup group = config->group(configGroupName());
-    if (Settings::migrate(group)) {
-        config->sync();
+    {
+        auto store = openSettingsStore();
+        if (Settings::migrate(*store)) {
+            store->sync();
+        }
+        m_settings.load(*store);
     }
-    m_settings.load(group);
     applyTheme(m_settings.theme);
 
     m_saveTimer = new QTimer(this);
@@ -162,7 +174,7 @@ SettingsWindow::SettingsWindow(QWidget *parent)
     m_state->setWordWrap(true);
     auto *help = new QToolButton;
     help->setText(QStringLiteral("?"));
-    help->setToolTip(QStringLiteral("Довідка (F1)"));
+    help->setToolTip(I18n::tr("Help (F1)"));
     help->setObjectName(QStringLiteral("helpButton"));
     help->setFixedSize(30, 30);
     connect(help, &QToolButton::clicked, this, [this] {
@@ -179,7 +191,7 @@ SettingsWindow::SettingsWindow(QWidget *parent)
     auto *bl = new QHBoxLayout(m_banner);
     m_bannerText = new QLabel;
     m_bannerText->setWordWrap(true);
-    m_bannerButton = new QPushButton(QStringLiteral("Встановити для мене…"));
+    m_bannerButton = new QPushButton(I18n::tr("Install for me…"));
     connect(m_bannerButton, &QPushButton::clicked, this, &SettingsWindow::offerUserInstall);
     bl->addWidget(m_bannerText, 1);
     bl->addWidget(m_bannerButton);
@@ -203,27 +215,27 @@ SettingsWindow::SettingsWindow(QWidget *parent)
         return l;
     };
 
-    QFormLayout *snow = group_(QStringLiteral("Снігопад"));
-    snow->addRow(QStringLiteral("Густота"), slider({QString(), QStringLiteral("Скільки сніжинок у повітрі"), 10, 500, 5,
-                                                    [](double v) { return QStringLiteral("%1 / Мпікс").arg(std::lround(v)); },
+    QFormLayout *snow = group_(I18n::tr("Snowfall"));
+    snow->addRow(I18n::tr("Density"), slider({QString(), I18n::tr("How many flakes are in the air"), 10, 500, 5,
+                                                    [](double v) { return I18n::tr("%1 / Mpx").arg(std::lround(v)); },
                                                     &Settings::density}));
-    snow->addRow(QStringLiteral("Розмір сніжинок"), slider({QString(), QString(), 0.4, 3.0, 0.1, times, &Settings::flakeSize}));
-    snow->addRow(QStringLiteral("Швидкість падіння"), slider({QString(), QString(), 0.2, 4.0, 0.1, times, &Settings::fallSpeed}));
+    snow->addRow(I18n::tr("Flake size"), slider({QString(), QString(), 0.4, 3.0, 0.1, times, &Settings::flakeSize}));
+    snow->addRow(I18n::tr("Fall speed"), slider({QString(), QString(), 0.2, 4.0, 0.1, times, &Settings::fallSpeed}));
 
-    QFormLayout *wind = group_(QStringLiteral("Вітер"));
-    wind->addRow(QStringLiteral("Сила"), slider({QString(), QStringLiteral("0 — безвітря"), 0, 200, 1,
-                                                 [](double v) { return QStringLiteral("%1 px/с").arg(std::lround(v)); },
+    QFormLayout *wind = group_(I18n::tr("Wind"));
+    wind->addRow(I18n::tr("Strength"), slider({QString(), I18n::tr("0 — no wind"), 0, 200, 1,
+                                                 [](double v) { return I18n::tr("%1 px/s").arg(std::lround(v)); },
                                                  &Settings::windStrength}));
-    wind->addRow(QStringLiteral("Поривчастість"), slider({QString(), QStringLiteral("Наскільки вітер рандомний: рівний чи з різкими поривами"), 0,
+    wind->addRow(I18n::tr("Gustiness"), slider({QString(), I18n::tr("How random the wind is: steady or with sharp gusts"), 0,
                                                           1, 0.05, percent, &Settings::windGustiness}));
-    wind->addRow(QStringLiteral("Напрямок"), slider({QString(), QString(), -1, 1, 0.05, direction, &Settings::windDirection}));
+    wind->addRow(I18n::tr("Direction"), slider({QString(), QString(), -1, 1, 0.05, direction, &Settings::windDirection}));
 
-    QFormLayout *drift = group_(QStringLiteral("Замети"));
+    QFormLayout *drift = group_(I18n::tr("Drifts"));
     m_mode = new QComboBox;
-    m_mode->addItem(QStringLiteral("На всіх вікнах"), int(AccumulateMode::AllWindows));
-    m_mode->addItem(QStringLiteral("Лише на неактивних"), int(AccumulateMode::InactiveOnly));
-    m_mode->addItem(QStringLiteral("Лише на активному"), int(AccumulateMode::ActiveOnly));
-    m_mode->addItem(QStringLiteral("Не налипає"), int(AccumulateMode::Off));
+    m_mode->addItem(I18n::tr("On all windows"), int(AccumulateMode::AllWindows));
+    m_mode->addItem(I18n::tr("Only on inactive windows"), int(AccumulateMode::InactiveOnly));
+    m_mode->addItem(I18n::tr("Only on the active window"), int(AccumulateMode::ActiveOnly));
+    m_mode->addItem(I18n::tr("Nowhere"), int(AccumulateMode::Off));
     connect(m_mode, &QComboBox::currentIndexChanged, this, [this] {
         m_settings.accumulateMode = static_cast<AccumulateMode>(m_mode->currentData().toInt());
         scheduleSave();
@@ -231,10 +243,10 @@ SettingsWindow::SettingsWindow(QWidget *parent)
     m_syncers.push_back([this] {
         m_mode->setCurrentIndex(m_mode->findData(int(m_settings.accumulateMode)));
     });
-    drift->addRow(QStringLiteral("Налипання на вікна"), m_mode);
-    drift->addRow(QStringLiteral("Швидкість накопичення"), slider({QString(), QString(), 0, 5, 0.1, times, &Settings::accumulation}));
-    drift->addRow(QStringLiteral("Найбільша висота замету"), slider({QString(), QString(), 2, 120, 1, px, &Settings::maxDriftHeight}));
-    m_ground = new QCheckBox(QStringLiteral("Сніг лягає на панель і низ екрана"));
+    drift->addRow(I18n::tr("Snow sticks to"), m_mode);
+    drift->addRow(I18n::tr("Accumulation speed"), slider({QString(), QString(), 0, 5, 0.1, times, &Settings::accumulation}));
+    drift->addRow(I18n::tr("Maximum drift height"), slider({QString(), QString(), 2, 120, 1, px, &Settings::maxDriftHeight}));
+    m_ground = new QCheckBox(I18n::tr("Snow settles on the panel and the bottom of the screen"));
     connect(m_ground, &QCheckBox::toggled, this, [this](bool on) {
         m_settings.groundEnabled = on;
         scheduleSave();
@@ -243,18 +255,18 @@ SettingsWindow::SettingsWindow(QWidget *parent)
         m_ground->setChecked(m_settings.groundEnabled);
     });
     drift->addRow(QString(), m_ground);
-    drift->addRow(QStringLiteral("Висота снігу внизу"), slider({QString(), QString(), 2, 120, 1, px, &Settings::maxGroundHeight}));
-    drift->addRow(QStringLiteral("Танення"), slider({QString(), QStringLiteral("На скільки пікселів за хвилину осідає сніг"), 0, 60, 0.5,
-                                                    [](double v) { return QStringLiteral("%1 px/хв").arg(v, 0, 'f', 1); },
+    drift->addRow(I18n::tr("Snow height at the bottom"), slider({QString(), QString(), 2, 120, 1, px, &Settings::maxGroundHeight}));
+    drift->addRow(I18n::tr("Melting"), slider({QString(), I18n::tr("How many pixels per minute the snow sinks"), 0, 60, 0.5,
+                                                    [](double v) { return I18n::tr("%1 px/min").arg(v, 0, 'f', 1); },
                                                     &Settings::meltRate}));
-    drift->addRow(QStringLiteral("Чутливість до струшування"),
-                  slider({QString(), QStringLiteral("Більше — сніг злітає навіть від швидкого перетягування"), 0, 1, 0.05, percent,
+    drift->addRow(I18n::tr("Shake sensitivity"),
+                  slider({QString(), I18n::tr("Higher: snow falls off even when a window is just dragged quickly"), 0, 1, 0.05, percent,
                           &Settings::shakeSensitivity}));
 
-    QFormLayout *look = group_(QStringLiteral("Вигляд"));
+    QFormLayout *look = group_(I18n::tr("Appearance"));
     m_layer = new QComboBox;
-    m_layer->addItem(QStringLiteral("Поверх вікон"), int(SnowLayer::AboveWindows));
-    m_layer->addItem(QStringLiteral("Лише на стільниці, за вікнами"), int(SnowLayer::BehindWindows));
+    m_layer->addItem(I18n::tr("Above windows"), int(SnowLayer::AboveWindows));
+    m_layer->addItem(I18n::tr("Only on the desktop, behind windows"), int(SnowLayer::BehindWindows));
     connect(m_layer, &QComboBox::currentIndexChanged, this, [this] {
         m_settings.layer = static_cast<SnowLayer>(m_layer->currentData().toInt());
         scheduleSave();
@@ -262,8 +274,9 @@ SettingsWindow::SettingsWindow(QWidget *parent)
     m_syncers.push_back([this] {
         m_layer->setCurrentIndex(m_layer->findData(int(m_settings.layer)));
     });
-    look->addRow(QStringLiteral("Де падає сніг"), m_layer);
-    m_fullscreen = new QCheckBox(QStringLiteral("Ховати сніг над повноекранними вікнами та іграми"));
+    look->addRow(I18n::tr("Where snow falls"), m_layer);
+    look->setRowVisible(m_layer, m_control.supportsBehindWindows()); // Windows: snow is always drawn above windows
+    m_fullscreen = new QCheckBox(I18n::tr("Hide snow over fullscreen windows and games"));
     connect(m_fullscreen, &QCheckBox::toggled, this, [this](bool on) {
         m_settings.hideOverFullscreen = on;
         scheduleSave();
@@ -273,9 +286,9 @@ SettingsWindow::SettingsWindow(QWidget *parent)
     });
     look->addRow(QString(), m_fullscreen);
     m_theme = new QComboBox;
-    m_theme->addItem(QStringLiteral("Як у системі"), int(Theme::System));
-    m_theme->addItem(QStringLiteral("Світла"), int(Theme::Light));
-    m_theme->addItem(QStringLiteral("Темна"), int(Theme::Dark));
+    m_theme->addItem(I18n::tr("As in the system"), int(Theme::System));
+    m_theme->addItem(I18n::tr("Light"), int(Theme::Light));
+    m_theme->addItem(I18n::tr("Dark"), int(Theme::Dark));
     connect(m_theme, &QComboBox::currentIndexChanged, this, [this] {
         m_settings.theme = static_cast<Theme>(m_theme->currentData().toInt());
         applyTheme(m_settings.theme);
@@ -284,40 +297,122 @@ SettingsWindow::SettingsWindow(QWidget *parent)
     m_syncers.push_back([this] {
         m_theme->setCurrentIndex(m_theme->findData(int(m_settings.theme)));
     });
-    look->addRow(QStringLiteral("Тема цього вікна"), m_theme);
+    look->addRow(I18n::tr("Theme of this window"), m_theme);
+    m_language = new QComboBox;
+    m_language->addItem(QStringLiteral("English"), int(Language::English)); // each language under its own name
+    m_language->addItem(QStringLiteral("Українська"), int(Language::Ukrainian));
+    connect(m_language, &QComboBox::currentIndexChanged, this, [this] {
+        const auto lang = static_cast<Language>(m_language->currentData().toInt());
+        if (m_syncing || lang == m_settings.language) {
+            return;
+        }
+        m_settings.language = lang;
+        save();
+        const Language before = currentLanguage();
+        if (applyLanguage(lang) != before) {
+            Q_EMIT languageChanged();
+        }
+    });
+    m_syncers.push_back([this] {
+        m_language->setCurrentIndex(m_language->findData(int(m_settings.language)));
+    });
+    look->addRow(I18n::tr("Language"), m_language);
+
+    QFormLayout *updates = group_(I18n::tr("Updates"));
+    m_autoUpdate = new QCheckBox(I18n::tr("Check for new versions once a day (asks GitHub)"));
+    connect(m_autoUpdate, &QCheckBox::toggled, this, [this](bool on) {
+        m_settings.checkUpdates = on;
+        scheduleSave();
+    });
+    m_syncers.push_back([this] {
+        m_autoUpdate->setChecked(m_settings.checkUpdates);
+    });
+    updates->addRow(QString(), m_autoUpdate);
+    auto *updateRow = new QHBoxLayout;
+    m_checkUpdate = new QPushButton(QIcon::fromTheme(QStringLiteral("view-refresh")), I18n::tr("Check for updates"));
+    m_installUpdate = new QPushButton(QIcon::fromTheme(QStringLiteral("system-software-update")), QString());
+    m_installUpdate->setObjectName(QStringLiteral("installUpdate"));
+    m_installUpdate->hide();
+    m_updateState = new QLabel;
+    m_updateState->setObjectName(QStringLiteral("updateState"));
+    m_updateState->setWordWrap(true);
+    updateRow->addWidget(m_checkUpdate);
+    updateRow->addWidget(m_installUpdate);
+    updateRow->addWidget(m_updateState, 1);
+    updates->addRow(updateRow);
+    m_updater = new Updater(this);
+    connect(m_checkUpdate, &QPushButton::clicked, this, [this] {
+        m_updateState->setText(I18n::tr("Checking…"));
+        m_updater->check();
+    });
+    connect(m_updater, &Updater::upToDate, this, [this] {
+        m_updateState->setText(I18n::tr("You have the latest version."));
+    });
+    connect(m_updater, &Updater::failed, this, [this](const QString &error) {
+        m_updateState->setText(error);
+        m_installUpdate->setEnabled(true);
+    });
+    connect(m_updater, &Updater::available, this, [this](const ReleaseInfo &release) {
+        m_release = release;
+        m_updateState->setText(I18n::tr("Version %1 is available.").arg(release.version));
+        m_installUpdate->setText(release.package.isValid() ? I18n::tr("Update to %1").arg(release.version) : I18n::tr("Download %1…").arg(release.version));
+        m_installUpdate->show();
+    });
+    connect(m_updater, &Updater::progress, this, [this](int percent) {
+        m_updateState->setText(I18n::tr("Downloading… %1 %").arg(percent));
+    });
+    connect(m_installUpdate, &QPushButton::clicked, this, [this] {
+        if (m_release.package.isValid()) {
+            m_installUpdate->setEnabled(false);
+            m_updateState->setText(I18n::tr("Downloading…"));
+        }
+        m_updater->install(m_release);
+    });
+    connect(m_updater, &Updater::installStarted, this, [this] {
+        m_updateState->setText(I18n::tr("Installing version %1…").arg(m_release.version));
+    });
+    connect(m_updater, &Updater::installed, this, [this] {
+        m_control.restart(); // run the new effect now, no logging out
+        m_installUpdate->hide();
+        m_updateState->setText(I18n::tr("Updated to %1. Reopen this window to see the new version.").arg(m_release.version));
+    });
     fl->addStretch(1);
 
     // Footer actions
     auto *footer = new QHBoxLayout;
-    auto *shake = new QPushButton(QIcon::fromTheme(QStringLiteral("transform-move")), QStringLiteral("Струсити все"));
-    shake->setToolTip(QStringLiteral("Скинути сніг з усіх вікон"));
+    auto *shake = new QPushButton(QIcon::fromTheme(QStringLiteral("transform-move")), I18n::tr("Shake all"));
+    shake->setToolTip(I18n::tr("Shake the snow off all windows"));
     connect(shake, &QPushButton::clicked, this, [this] {
         m_control.shakeAll();
     });
-    auto *clear = new QPushButton(QIcon::fromTheme(QStringLiteral("edit-clear-all")), QStringLiteral("Прибрати весь сніг"));
+    auto *clear = new QPushButton(QIcon::fromTheme(QStringLiteral("edit-clear-all")), I18n::tr("Clear all snow"));
     connect(clear, &QPushButton::clicked, this, [this] {
         m_control.clearAll();
     });
-    auto *restart = new QPushButton(QIcon::fromTheme(QStringLiteral("view-refresh")), QStringLiteral("Перезапустити"));
-    restart->setToolTip(QStringLiteral("Перезапустити ефект: підхопити щойно встановлену нову версію без виходу з сесії"));
+    auto *restart = new QPushButton(QIcon::fromTheme(QStringLiteral("view-refresh")), I18n::tr("Restart"));
+#ifdef Q_OS_WIN
+    restart->setToolTip(I18n::tr("Restart the snow"));
+#else
+    restart->setToolTip(I18n::tr("Restart the effect: pick up a newly installed version without logging out"));
+#endif
     connect(restart, &QPushButton::clicked, this, [this] {
         if (!m_control.restart()) {
             QMessageBox::warning(this, windowTitle(), m_control.lastError());
         } else if (const QString v = m_control.runningVersion(); !v.isEmpty() && v != QStringLiteral(SNOWFALL_VERSION)) {
             QMessageBox::information(this, windowTitle(),
-                                     QStringLiteral("Працює версія ефекту %1, встановлено %2. Ця стара версія не вміє оновлюватися на ходу — "
-                                                    "вийдіть із сесії та увійдіть знову (лише один раз).")
+                                     I18n::tr("Effect version %1 is running, %2 is installed. This old version cannot update on the fly — log out and back in (only once).")
                                          .arg(v, QStringLiteral(SNOWFALL_VERSION)));
         }
         refreshState();
     });
-    auto *reset = new QPushButton(QIcon::fromTheme(QStringLiteral("edit-undo")), QStringLiteral("Типові значення"));
+    auto *reset = new QPushButton(QIcon::fromTheme(QStringLiteral("edit-undo")), I18n::tr("Defaults"));
     connect(reset, &QPushButton::clicked, this, [this] {
         Settings d;
-        d.theme = m_settings.theme; // keep the chosen window theme
+        d.theme = m_settings.theme; // keep the chosen window theme and language
+        d.language = m_settings.language;
         setSettings(d);
     });
-    auto *close = new QPushButton(QStringLiteral("Закрити"));
+    auto *close = new QPushButton(I18n::tr("Close"));
     connect(close, &QPushButton::clicked, this, &QWidget::close);
     footer->addWidget(shake);
     footer->addWidget(clear);
@@ -345,6 +440,11 @@ SettingsWindow::SettingsWindow(QWidget *parent)
     outer->addWidget(m_help);
 
     syncFormFromSettings();
+    QTimer::singleShot(1500, this, [this] {
+        if (m_settings.checkUpdates && Update::dueForDailyCheck()) {
+            checkForUpdates();
+        }
+    });
 
     m_stateTimer = new QTimer(this);
     m_stateTimer->setInterval(2000);
@@ -421,10 +521,9 @@ void SettingsWindow::scheduleSave()
 
 void SettingsWindow::save()
 {
-    KSharedConfig::Ptr config = KSharedConfig::openConfig(configFileName(), KConfig::SimpleConfig);
-    KConfigGroup group = config->group(configGroupName());
-    m_settings.save(group);
-    config->sync();
+    auto store = openSettingsStore();
+    m_settings.save(*store);
+    store->sync();
     m_control.reconfigure();
 }
 
@@ -434,44 +533,46 @@ void SettingsWindow::refreshState()
     const QString error = m_control.lastError();
     const bool available = error.isEmpty() && (loaded || m_control.isAvailable());
     m_toggle->setChecked(loaded);
-    m_toggle->setText(loaded ? QStringLiteral("Сніг іде") : QStringLiteral("Сніг вимкнено"));
+    m_toggle->setText(loaded ? I18n::tr("Snow is falling") : I18n::tr("Snow is off"));
     m_toggle->setEnabled(available);
     if (!error.isEmpty()) {
         m_state->setText(error);
     } else if (!available) {
-        m_state->setText(QStringLiteral("Ефект не знайдено в KWin."));
+        m_state->setText(m_control.unavailableText());
     } else {
-        m_state->setText(loaded ? QStringLiteral("Зміни застосовуються одразу.") : QStringLiteral("Натисніть, щоб увімкнути сніг."));
+        m_state->setText(loaded ? I18n::tr("Changes apply immediately.") : I18n::tr("Click to turn the snow on."));
     }
 
     const QString running = loaded ? m_control.runningVersion() : QString();
-    QString version = QStringLiteral("Версія %1").arg(QStringLiteral(SNOWFALL_VERSION));
+    QString version = I18n::tr("Version %1").arg(QStringLiteral(SNOWFALL_VERSION));
     if (!running.isEmpty() && running != QStringLiteral(SNOWFALL_VERSION)) {
-        version += QStringLiteral(" · зараз працює ефект %1 — натисніть «Перезапустити»").arg(running);
+        version += I18n::tr(" · effect %1 is running now — click “Restart”").arg(running);
         m_version->setEnabled(true);
     } else {
         m_version->setEnabled(false);
     }
     m_version->setText(version);
 
+#ifdef Q_OS_WIN
+    m_banner->hide(); // the snow engine is part of the program: nothing to install separately
+#else
     UserInstall install;
     if (!available && UserInstall::isPortable() && !install.isInstalled()) {
-        m_bannerText->setText(QStringLiteral("Портативний режим: щоб KWin міг малювати сніг, ефект треба один раз скопіювати "
-                                             "у вашу домашню теку (без пароля адміністратора)."));
+        m_bannerText->setText(I18n::tr("Portable mode: for KWin to draw the snow, the effect has to be copied into your home folder once (no administrator password needed)."));
         m_bannerButton->show();
         m_banner->show();
     } else if (!available && install.isInstalled()) {
-        m_bannerText->setText(QStringLiteral("Ефект встановлено в домашню теку. Вийдіть із сесії та увійдіть знову — "
-                                             "після цього KWin його побачить."));
+        m_bannerText->setText(I18n::tr("The effect is installed in your home folder. Log out and back in — then KWin will see it."));
         m_bannerButton->hide();
         m_banner->show();
     } else if (!available) {
-        m_bannerText->setText(QStringLiteral("Ефект не встановлено. Встановіть пакет snowfall (.deb) або запустіть AppImage."));
+        m_bannerText->setText(I18n::tr("The effect is not installed. Install the snowfall package (.deb) or run the AppImage."));
         m_bannerButton->hide();
         m_banner->show();
     } else {
         m_banner->hide();
     }
+#endif
 }
 
 void SettingsWindow::toggleEffect()
@@ -485,10 +586,12 @@ void SettingsWindow::toggleEffect()
 
 void SettingsWindow::offerUserInstall()
 {
+#ifndef Q_OS_WIN
     UserInstall install;
-    const QString text = QStringLiteral("Буде створено (лише у вашій домашній теці):\n\n• ") + install.plan().join(QStringLiteral("\n• "))
-        + QStringLiteral("\n\nВидалити все це можна командою «snowfall uninstall-user».\nПісля встановлення вийдіть із сесії та увійдіть знову.");
-    if (QMessageBox::question(this, QStringLiteral("Встановити Снігопад для мене"), text, QMessageBox::Yes | QMessageBox::Cancel)
+    const QString text = I18n::tr("This will be created (only in your home folder):\n\n• %1\n\nAll of it can be removed with "
+                                  "“snowfall uninstall-user”.\nAfter installing, log out and back in.")
+                             .arg(install.plan().join(QStringLiteral("\n• ")));
+    if (QMessageBox::question(this, I18n::tr("Install Snowfall for me"), text, QMessageBox::Yes | QMessageBox::Cancel)
         != QMessageBox::Yes) {
         return;
     }
@@ -498,9 +601,16 @@ void SettingsWindow::offerUserInstall()
     } else {
         m_control.setEnabled(true); // remembered in kwinrc, takes effect after re-login
         QMessageBox::information(this, windowTitle(),
-                                 QStringLiteral("Готово. Вийдіть із сесії та увійдіть знову — сніг почне падати сам."));
+                                 I18n::tr("Done. Log out and back in — the snow will start by itself."));
     }
+#endif
     refreshState();
+}
+
+void SettingsWindow::checkForUpdates()
+{
+    m_updateState->setText(I18n::tr("Checking…"));
+    m_updater->check();
 }
 
 bool SettingsWindow::isHelpVisible() const

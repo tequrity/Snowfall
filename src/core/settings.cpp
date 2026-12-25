@@ -1,6 +1,6 @@
 #include "settings.h"
 
-#include <KConfigGroup>
+#include "settingsstore.h"
 
 #include <algorithm>
 
@@ -41,60 +41,67 @@ void Settings::sanitize()
     if (t < 0 || t > 2) {
         theme = Theme::System;
     }
+    if (language != Language::English && language != Language::Ukrainian) {
+        language = Language::English; // also the former "as in the system" (0)
+    }
 }
 
-void Settings::load(const KConfigGroup &g)
+void Settings::load(const SettingsStore &g)
 {
     const Settings d;
-    density = g.readEntry("Density", d.density);
-    flakeSize = g.readEntry("FlakeSize", d.flakeSize);
-    fallSpeed = g.readEntry("FallSpeed", d.fallSpeed);
-    windStrength = g.readEntry("WindStrength", d.windStrength);
-    windGustiness = g.readEntry("WindGustiness", d.windGustiness);
-    windDirection = g.readEntry("WindDirection", d.windDirection);
-    accumulateMode = static_cast<AccumulateMode>(g.readEntry("AccumulateMode", static_cast<int>(d.accumulateMode)));
-    accumulation = g.readEntry("Accumulation", d.accumulation);
-    maxDriftHeight = g.readEntry("MaxDriftHeight", d.maxDriftHeight);
-    groundEnabled = g.readEntry("GroundEnabled", d.groundEnabled);
-    maxGroundHeight = g.readEntry("MaxGroundHeight", d.maxGroundHeight);
-    meltRate = g.readEntry("MeltRate", d.meltRate);
-    shakeSensitivity = g.readEntry("ShakeSensitivity", d.shakeSensitivity);
-    layer = static_cast<SnowLayer>(g.readEntry("Layer", static_cast<int>(d.layer)));
-    hideOverFullscreen = g.readEntry("HideOverFullscreen", d.hideOverFullscreen);
-    theme = static_cast<Theme>(g.readEntry("Theme", static_cast<int>(d.theme)));
+    density = g.value(QStringLiteral("Density"), d.density).toDouble();
+    flakeSize = g.value(QStringLiteral("FlakeSize"), d.flakeSize).toDouble();
+    fallSpeed = g.value(QStringLiteral("FallSpeed"), d.fallSpeed).toDouble();
+    windStrength = g.value(QStringLiteral("WindStrength"), d.windStrength).toDouble();
+    windGustiness = g.value(QStringLiteral("WindGustiness"), d.windGustiness).toDouble();
+    windDirection = g.value(QStringLiteral("WindDirection"), d.windDirection).toDouble();
+    accumulateMode = static_cast<AccumulateMode>(g.value(QStringLiteral("AccumulateMode"), static_cast<int>(d.accumulateMode)).toInt());
+    accumulation = g.value(QStringLiteral("Accumulation"), d.accumulation).toDouble();
+    maxDriftHeight = g.value(QStringLiteral("MaxDriftHeight"), d.maxDriftHeight).toDouble();
+    groundEnabled = g.value(QStringLiteral("GroundEnabled"), d.groundEnabled).toBool();
+    maxGroundHeight = g.value(QStringLiteral("MaxGroundHeight"), d.maxGroundHeight).toDouble();
+    meltRate = g.value(QStringLiteral("MeltRate"), d.meltRate).toDouble();
+    shakeSensitivity = g.value(QStringLiteral("ShakeSensitivity"), d.shakeSensitivity).toDouble();
+    layer = static_cast<SnowLayer>(g.value(QStringLiteral("Layer"), static_cast<int>(d.layer)).toInt());
+    hideOverFullscreen = g.value(QStringLiteral("HideOverFullscreen"), d.hideOverFullscreen).toBool();
+    checkUpdates = g.value(QStringLiteral("CheckUpdates"), d.checkUpdates).toBool();
+    theme = static_cast<Theme>(g.value(QStringLiteral("Theme"), static_cast<int>(d.theme)).toInt());
+    language = static_cast<Language>(g.value(QStringLiteral("Language"), static_cast<int>(d.language)).toInt());
     sanitize();
 }
 
-void Settings::save(KConfigGroup &g) const
+void Settings::save(SettingsStore &g) const
 {
-    g.writeEntry("ConfigVersion", CurrentConfigVersion);
-    g.writeEntry("Density", density);
-    g.writeEntry("FlakeSize", flakeSize);
-    g.writeEntry("FallSpeed", fallSpeed);
-    g.writeEntry("WindStrength", windStrength);
-    g.writeEntry("WindGustiness", windGustiness);
-    g.writeEntry("WindDirection", windDirection);
-    g.writeEntry("AccumulateMode", static_cast<int>(accumulateMode));
-    g.writeEntry("Accumulation", accumulation);
-    g.writeEntry("MaxDriftHeight", maxDriftHeight);
-    g.writeEntry("GroundEnabled", groundEnabled);
-    g.writeEntry("MaxGroundHeight", maxGroundHeight);
-    g.writeEntry("MeltRate", meltRate);
-    g.writeEntry("ShakeSensitivity", shakeSensitivity);
-    g.writeEntry("Layer", static_cast<int>(layer));
-    g.writeEntry("HideOverFullscreen", hideOverFullscreen);
-    g.writeEntry("Theme", static_cast<int>(theme));
+    g.setValue(QStringLiteral("ConfigVersion"), CurrentConfigVersion);
+    g.setValue(QStringLiteral("Density"), density);
+    g.setValue(QStringLiteral("FlakeSize"), flakeSize);
+    g.setValue(QStringLiteral("FallSpeed"), fallSpeed);
+    g.setValue(QStringLiteral("WindStrength"), windStrength);
+    g.setValue(QStringLiteral("WindGustiness"), windGustiness);
+    g.setValue(QStringLiteral("WindDirection"), windDirection);
+    g.setValue(QStringLiteral("AccumulateMode"), static_cast<int>(accumulateMode));
+    g.setValue(QStringLiteral("Accumulation"), accumulation);
+    g.setValue(QStringLiteral("MaxDriftHeight"), maxDriftHeight);
+    g.setValue(QStringLiteral("GroundEnabled"), groundEnabled);
+    g.setValue(QStringLiteral("MaxGroundHeight"), maxGroundHeight);
+    g.setValue(QStringLiteral("MeltRate"), meltRate);
+    g.setValue(QStringLiteral("ShakeSensitivity"), shakeSensitivity);
+    g.setValue(QStringLiteral("Layer"), static_cast<int>(layer));
+    g.setValue(QStringLiteral("HideOverFullscreen"), hideOverFullscreen);
+    g.setValue(QStringLiteral("CheckUpdates"), checkUpdates);
+    g.setValue(QStringLiteral("Theme"), static_cast<int>(theme));
+    g.setValue(QStringLiteral("Language"), static_cast<int>(language));
 }
 
-bool Settings::migrate(KConfigGroup &g)
+bool Settings::migrate(SettingsStore &g)
 {
-    const int version = g.readEntry("ConfigVersion", 0);
+    const int version = g.value(QStringLiteral("ConfigVersion"), 0).toInt();
     if (version >= CurrentConfigVersion) {
         return false;
     }
     // Version 0 -> 1: first versioned format. Keys are unchanged; only stamp the version so that
     // future migrations know where to start. User values are never rewritten here.
-    g.writeEntry("ConfigVersion", CurrentConfigVersion);
+    g.setValue(QStringLiteral("ConfigVersion"), CurrentConfigVersion);
     return true;
 }
 

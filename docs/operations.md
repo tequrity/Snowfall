@@ -1,5 +1,9 @@
 # Operations
 
+Linux first, then [Windows](#windows). The interface (settings window, ❄ menus, `snowfall` messages) is in English
+or Ukrainian: *Appearance → Language* in the settings window, stored as `Language` (1 = English, the
+default; 2 = Ukrainian). The messages quoted below are the English ones.
+
 ## Install, update, remove
 
 | Task | `.deb` | AppImage |
@@ -9,7 +13,7 @@
 | Remove | `snowfall off` → `sudo apt remove snowfall` | `snowfall uninstall-user` |
 | Settings kept | `~/.config/snowfallrc` is never touched by install, update or removal | same |
 
-Expected output of `snowfall on`: `Сніг пішов ❄` (stderr), exit code 0.
+Expected output of `snowfall on`: `Snow is falling ❄` (stderr), exit code 0.
 
 Why `restart` and not just `off`/`on`: KWin keeps a loaded plugin library for the whole session. Since 1.1.0 that
 library is only a loader; on every load it opens the newest `libsnowfall-effect-<version>.so`, so unload + load
@@ -23,7 +27,7 @@ library is only a loader; on every load it opens the newest `libsnowfall-effect-
 | `restart` | unload + load the effect: picks up a newly installed version without logging out | 0, 2, 3 |
 | `on` / `off` | load / unload the effect now and remember it in `~/.config/kwinrc` (`[Plugins] snowfallEnabled`) | 0, 2, 3 |
 | `toggle` | on if off, off if on (the panel button uses this) | 0, 2, 3 |
-| `status [--json]` | prints `йде` / `вимкнено` (or JSON) | 0 = snowing, 1 = off, 2 = KWin unreachable |
+| `status [--json]` | prints `snowing` / `off`; JSON: `{"snowing":…,"version":…,"language":"en"\|"uk"}` (the panel button takes its language from it) | 0 = snowing, 1 = off, 2 = KWin unreachable |
 | `shake` | throws the snow off every window | 0, 1 (snow is off) |
 | `clear` | removes every drift and the snow on the panel | 0, 1 |
 | `stats` | diagnostic JSON from the running effect (flakes, drifts, fps, per-window volume) | 0, 1 |
@@ -48,15 +52,16 @@ All inside the home folder, all listed in the manifest:
 
 | Symptom | Cause / fix |
 |---|---|
-| `snowfall on` → «KWin не зміг завантажити ефект» | AppImage install without re-login → log out / in. `.deb`: KWin was updated → install a Snowfall build for the new KWin |
+| `snowfall on` → "KWin could not load the effect" | AppImage install without re-login → log out / in. `.deb`: KWin was updated → install a Snowfall build for the new KWin |
 | Snow stopped after a system update | same as above; `apt` refuses to upgrade KWin past the supported version while the `.deb` is installed, unless forced |
-| Games/videos stutter | enable *Ховати сніг над повноекранними вікнами та іграми* |
+| Games/videos stutter | enable *Hide snow over fullscreen windows and games* |
 | Everything is buried | lower max drift / ground height, raise melting, or `snowfall clear` |
 | Check what the effect is doing | `snowfall stats` |
 
 ## Build
 
-`./snowfall.sh build [deb|appimage|all]` → `builds/`. The `.deb` depends on `kwin-wayland` of the same
+`./snowfall.sh build [linux|deb|appimage|windows|all]` → `builds/` (`linux` = `.deb` + AppImage, the default;
+`all` = Linux and Windows). The `.deb` depends on `kwin-wayland` of the same
 upstream patch version as the headers it was built with (`/usr/include/kwin/config-kwin.h`).
 The AppImage runtime is downloaded once from a pinned release and checked by SHA-256.
 
@@ -75,8 +80,144 @@ mv ~/.local/share/snowfall/install-manifest "$B/"
 P=~/.local/lib/qt6/plugins/kwin/effects
 cp /usr/lib/x86_64-linux-gnu/qt6/plugins/kwin/effects/plugins/snowfall.so "$P/plugins/snowfall_live.so"
 ln -sfn /usr/lib/x86_64-linux-gnu/qt6/plugins/kwin/effects/snowfall "$P/snowfall"
-snowfall on      # expected: «Сніг пішов ❄»; snowfall stats → the installed version
+snowfall on      # expected: "Snow is falling ❄"; snowfall stats → the installed version
 ```
 
 After the next login the home folder is no longer in KWin's plugin path (the env script was moved to the backup),
 so the normal `snowfall` id is used again; the `snowfall_live` files can then be deleted.
+
+## Updates
+
+`src/app/updater.*`. Once a day (setting `CheckUpdates`, time of the last check in `LastUpdateCheck`) the settings
+window — and on Windows the tray, every 6 h, with a one-time message per version (`NotifiedVersion`) — asks
+`https://api.github.com/repos/tequrity/Snowfall/releases/latest` (drafts and pre-releases are never offered).
+**Update to …** downloads `SHA256SUMS` and the package for this install kind into the temp folder, refuses on a
+checksum mismatch, then:
+
+| Install kind | How it is detected | Update |
+|---|---|---|
+| Windows installer | no `portable` file next to the exe | runs `Snowfall-X.Y.Z-windows-setup.exe /SILENT` (it stops, replaces and restarts Snowfall) |
+| Linux `.deb` | program in `/usr/` | `pkexec apt-get install -y ./snowfall_X.Y.Z_amd64.deb`, then `snowfall restart` |
+| AppImage, Windows portable, dev build | `$APPIMAGE` / `portable` file / anything else | opens the release page |
+
+So every release must carry `SHA256SUMS` next to the packages (see *Release*); `SNOWFALL_UPDATE_URL` points the
+check elsewhere (tests use a local server).
+
+## Translations
+
+Texts are written in English in the code (`I18n::tr("…")`, `src/core/i18n.h`); the Ukrainian ones live in
+`translations/snowfall_uk.ts` and are built into the program together with Qt's own Ukrainian strings. The help
+pages are `src/app/help/settings_<en|uk>[_windows].html`. After changing a text:
+
+```bash
+./snowfall.sh translations   # refresh the .ts from the code; fails while any text is untranslated
+```
+
+Expected: exit code 0 and a last line saying every text is translated. Otherwise fill in the new entries in the `.ts`
+(Qt Linguist or by hand) and run it again.
+
+## Windows
+
+### Install, update, remove
+
+| Task | Installer (`Snowfall-X.Y.Z-windows-setup.exe`) | Portable (`Snowfall-X.Y.Z-windows-portable.zip`) |
+|---|---|---|
+| Install | run it (no administrator rights; goes to `%LOCALAPPDATA%\Programs\Snowfall`) | unpack, run `snowfall.exe` |
+| Update | run the new installer: it stops Snowfall, replaces the program, starts it again | replace the files, keep `data\` |
+| Remove | Settings → Apps → Snowfall (asks whether to delete the settings; a silent uninstall keeps them) | delete the folder |
+| Settings | `%APPDATA%\Snowfall\snowfall.ini` | `data\snowfall.ini` next to `snowfall.exe` (a `portable` file marks the folder) |
+
+- An older installer refuses to install over a newer version (exit code 1 when silent).
+- Silent install for scripts: `Snowfall-X.Y.Z-windows-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART`
+  (add `/LANG=uk` for Ukrainian; English otherwise).
+- The installer starts with a language choice (English preselected); the language picked there becomes the
+  program's language unless one was already chosen in the settings.
+- Tasks in the installer: *Start Snowfall with Windows* (`HKCU\…\Run`, value `Snowfall`), *The snowfall command in
+  the terminal* (adds the folder to the user's `Path`), *Desktop icon*.
+
+### `snowfall` on Windows
+
+`snowfall.exe` is the program with the ❄ icon; `snowfall.com` is its console twin, which `cmd` and PowerShell pick
+when you type `snowfall`. Commands go to the running Snowfall over a local channel (`snowfall-<user name>`);
+if it is not running, `on` / `toggle` start it.
+
+| Command | What it does | Exit codes |
+|---|---|---|
+| *(none)* | starts Snowfall (❄ next to the clock) and opens the settings | 0 |
+| `on` / `off` / `toggle` | snow on / off, remembered for the next start | 0, 2 |
+| `restart` | restart the snow | 0, 2 |
+| `status [--json]` | `snowing` / `off` | 0 = snowing, 1 = off |
+| `shake`, `clear`, `stats` | as on Linux (`stats` adds `"renderer":"gpu"\|"software"`) | 0, 1 |
+| `settings` | open the settings window | 0, 2 |
+| `quit` | close Snowfall (the ❄ icon disappears) | 0 |
+| `help`, `--version` | help (shows where the settings are) / version | 0 |
+
+Exit codes: `0` success · `1` snow is off · `2` error · `64` unknown command.
+
+### Troubleshooting
+
+| Symptom | Cause / fix |
+|---|---|
+| No ❄ next to the clock | hidden by Windows: click **^** and drag ❄ onto the taskbar; or Snowfall is not running: start it from the Start menu |
+| "Direct3D 11 is not available" | update the graphics driver. Without a usable GPU (VM, Remote Desktop) Snowfall draws with WARP on the CPU: `snowfall stats` → `"renderer":"software"` |
+| SmartScreen "Windows protected your PC" | the packages are not code-signed: **More info → Run anyway** |
+| Check what it is doing | `snowfall stats` |
+
+### Windows build
+
+The Windows packages are built from Linux in a Windows virtual machine (libvirt, user session, no root):
+
+```bash
+./snowfall.sh build windows   # builds/Snowfall-<ver>-windows-setup.exe and builds/Snowfall-<ver>-windows-portable.zip
+./snowfall.sh test windows    # the same + unit tests and the installer / desktop checks in the VM
+```
+
+What it does: starts the VM if it is off (and shuts it down afterwards) → downloads the pinned tools on the host
+(Qt 6.10.3 qtbase, qttools and qttranslations for MSVC 2022; Inno Setup 7.1.1; each checked by SHA-256, cached in
+`~/.cache/snowfall-build/windows/`) → unpacks them into `C:\snowfall-tools` in the VM → copies the sources to
+`C:\snowfall\src` → `packaging/windows/build.ps1` (MSVC + CMake + Ninja, `ctest`, `windeployqt`, Inno Setup, zip)
+runs as a scheduled task inside Windows, so a dropped SSH connection does not stop it → the packages are copied to
+`builds/`. The build log is `build/windows-build.log`.
+
+Which VM: `SNOWFALL_WINVM` (libvirt domain, default `snowfall-win`) and `SNOWFALL_WINVM_DIR` (folder with
+`<domain>.port`, `ssh/id_ed25519` and `ssh/known_hosts`, default `~/.runtime/snowfall/winvm`). Set them in the
+environment or once in `~/.runtime/snowfall/winvm.env`:
+
+```bash
+mkdir -p ~/.runtime/snowfall && chmod 700 ~/.runtime/snowfall
+cat > ~/.runtime/snowfall/winvm.env <<'CONF'
+SNOWFALL_WINVM=my-windows-vm
+SNOWFALL_WINVM_DIR=$HOME/.runtime/my-windows-vm
+CONF
+```
+
+The VM needs Visual Studio Build Tools 2022 (MSVC 14.4x), CMake and Ninja, OpenSSH and an automatically logged-in
+user (GUI tests run on its desktop).
+
+`test windows` checks (`tests/windows/e2e.ps1`): clean system → install an older build with custom settings →
+update keeps the settings, files, autostart, PATH, Start menu shortcut, the language → snow, a drift on a test
+window, shaking it off, snow on the taskbar (VM screenshots in `build/windows-e2e/`) → the CLI in English and
+Ukrainian → an older version is refused → uninstall keeps the settings → the portable version writes only to
+`data\`.
+
+## Release
+
+```bash
+./snowfall.sh release X.Y.Z      # bump the version, add a CHANGELOG section, test, build Linux + Windows
+# fill in the CHANGELOG section, commit, push
+./snowfall.sh release-files      # builds/release-X.Y.Z/: the 4 packages, SHA256SUMS, RELEASE_NOTES.md
+```
+
+Then on GitHub: **Releases → Draft a new release** → tag `vX.Y.Z` (target `main`) → title `Snowfall X.Y.Z` →
+paste `RELEASE_NOTES.md` → attach all files from `builds/release-X.Y.Z/` (including `SHA256SUMS`) → **Publish
+release**. With the GitHub CLI the same is:
+
+```bash
+cd builds/release-X.Y.Z
+gh release create vX.Y.Z --target main --title "Snowfall X.Y.Z" --notes-file RELEASE_NOTES.md \
+  snowfall_X.Y.Z_amd64.deb Snowfall-X.Y.Z-x86_64.AppImage Snowfall-X.Y.Z-windows-setup.exe \
+  Snowfall-X.Y.Z-windows-portable.zip SHA256SUMS
+```
+
+The in-app updater only sees published, non-pre-release releases, and installs a package only when
+`SHA256SUMS` has its sum.

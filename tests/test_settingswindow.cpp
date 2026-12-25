@@ -1,13 +1,19 @@
 #include <QLabel>
 #include "settingswindow.h"
+#include "settingsfile.h"
+#include "i18n.h"
+#include "language.h"
 
+#ifndef Q_OS_WIN
 #include <KConfigGroup>
 #include <KSharedConfig>
+#endif
 
 #include <QApplication>
 #include <QComboBox>
 #include <QDir>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QSignalSpy>
 #include <QSlider>
 #include <QTest>
@@ -21,19 +27,23 @@ class TestSettingsWindow : public QObject
 private:
     static Settings stored()
     {
-        KSharedConfig::Ptr cfg = KSharedConfig::openConfig(configFileName(), KConfig::SimpleConfig);
-        cfg->reparseConfiguration();
         Settings s;
-        s.load(cfg->group(configGroupName()));
+        s.load(*openSettingsStore());
         return s;
     }
     static void wipeConfig()
     {
+#ifdef Q_OS_WIN
+        const QString dir = qEnvironmentVariable("APPDATA");
+#else
         const QString dir = qEnvironmentVariable("XDG_CONFIG_HOME");
+#endif
         QVERIFY(!dir.isEmpty() && dir.contains(QStringLiteral("test-config")));
         QDir(dir).removeRecursively();
         QDir().mkpath(dir);
+#ifndef Q_OS_WIN
         KSharedConfig::openConfig(configFileName(), KConfig::SimpleConfig)->reparseConfiguration();
+#endif
     }
     static void shoot(QWidget &w, const QString &name)
     {
@@ -48,6 +58,11 @@ private Q_SLOTS:
     void init()
     {
         wipeConfig();
+        applyLanguage(Language::English);
+    }
+    void cleanupTestCase()
+    {
+        applyLanguage(Language::English);
     }
     void opensWithDefaultsOnAFreshConfig()
     {
@@ -78,10 +93,11 @@ private Q_SLOTS:
         Settings s;
         s.density = 300;
         s.theme = Theme::Dark;
+        s.language = Language::English;
         w.setSettings(s);
         QPushButton *reset = nullptr;
         for (QPushButton *b : w.findChildren<QPushButton *>()) {
-            if (b->text() == QStringLiteral("Типові значення")) {
+            if (b->text() == QStringLiteral("Defaults")) {
                 reset = b;
             }
         }
@@ -89,6 +105,7 @@ private Q_SLOTS:
         reset->click();
         QCOMPARE(w.settings().density, Settings().density);
         QCOMPARE(w.settings().theme, Theme::Dark);
+        QCOMPARE(w.settings().language, Language::English);
         QTRY_COMPARE_WITH_TIMEOUT(stored().density, Settings().density, 2000);
     }
     void f1TogglesTheHelpPanel()
@@ -100,8 +117,8 @@ private Q_SLOTS:
         QTest::keyClick(&w, Qt::Key_F1);
         QVERIFY(w.isHelpVisible());
         auto *help = w.findChild<QTextBrowser *>(QStringLiteral("helpPanel"));
-        QVERIFY(help->toPlainText().contains(QStringLiteral("Що це за сторінка")));
-        QVERIFY(help->toPlainText().contains(QStringLiteral("Якщо щось пішло не так")));
+        QVERIFY(help->toPlainText().contains(QStringLiteral("What this page is")));
+        QVERIFY(help->toPlainText().contains(QStringLiteral("If something goes wrong")));
         QTest::keyClick(&w, Qt::Key_F1);
         QVERIFY(!w.isHelpVisible());
     }
@@ -129,6 +146,21 @@ private Q_SLOTS:
         QVERIFY(label);
         QVERIFY(label->text().contains(QStringLiteral(SNOWFALL_VERSION)));
     }
+#ifdef Q_OS_WIN
+    void behindWindowsChoiceIsHiddenOnWindows()
+    {
+        // An overlay always draws above windows: the "behind windows" choice must not be offered.
+        SettingsWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        const auto combos = w.findChildren<QComboBox *>();
+        const auto layer = std::find_if(combos.begin(), combos.end(), [](QComboBox *c) {
+            return c->findData(int(SnowLayer::BehindWindows)) >= 0 && c->count() == 2;
+        });
+        QVERIFY(layer != combos.end());
+        QVERIFY(!(*layer)->isVisible());
+    }
+#else
     void windowWorksWithoutKWin()
     {
         // The test bus has no KWin: toggle must be disabled and say why, not crash.
@@ -138,20 +170,71 @@ private Q_SLOTS:
             return b->isCheckable() && !b->isEnabled();
         }));
     }
+#endif
+    void englishIsTheDefaultWhateverTheSystemLanguage()
+    {
+        QCOMPARE(Settings().language, Language::English);
+        QCOMPARE(stored().language, Language::English); // fresh config
+        QCOMPARE(applyStoredLanguage(), Language::English);
+    }
+    void everyTextHasAUkrainianTranslation()
+    {
+        QCOMPARE(applyLanguage(Language::Ukrainian), Language::Ukrainian);
+        QCOMPARE(I18n::tr("Snow is falling"), QStringLiteral("Сніг іде"));
+        QCOMPARE(I18n::tr("Defaults"), QStringLiteral("Типові значення"));
+        SettingsWindow w;
+        QVERIFY(w.windowTitle().startsWith(QStringLiteral("Снігопад")));
+        w.setHelpVisible(true);
+        auto *help = w.findChild<QTextBrowser *>(QStringLiteral("helpPanel"));
+        QVERIFY(help->toPlainText().contains(QStringLiteral("Що це за сторінка")));
+        QVERIFY(help->toPlainText().contains(QStringLiteral("Якщо щось пішло не так")));
+        // Qt's own texts (standard buttons, context menus) come in Ukrainian too.
+        QCOMPARE(QCoreApplication::translate("QPlatformTheme", "Cancel"), QStringLiteral("Скасувати"));
+    }
+    void englishIsTheSourceLanguage()
+    {
+        QCOMPARE(applyLanguage(Language::English), Language::English);
+        SettingsWindow w;
+        QVERIFY(w.windowTitle().startsWith(QStringLiteral("Snowfall")));
+        for (QLabel *l : w.findChildren<QLabel *>()) {
+            static const QRegularExpression cyrillic(QStringLiteral("[\\x{0400}-\\x{04FF}]"));
+            QVERIFY2(!l->text().contains(cyrillic), qPrintable(l->text()));
+        }
+    }
+    void choosingALanguageSavesItAndAsksForANewWindow()
+    {
+        SettingsWindow w;
+        QSignalSpy changed(&w, &SettingsWindow::languageChanged);
+        QComboBox *language = nullptr;
+        for (QComboBox *c : w.findChildren<QComboBox *>()) {
+            if (c->findData(int(Language::Ukrainian)) >= 0 && c->findText(QStringLiteral("Українська")) >= 0) {
+                language = c;
+            }
+        }
+        QVERIFY(language);
+        language->setCurrentIndex(language->findData(int(Language::Ukrainian)));
+        QCOMPARE(changed.count(), 1);
+        QCOMPARE(currentLanguage(), Language::Ukrainian);
+        QCOMPARE(stored().language, Language::Ukrainian);
+        SettingsWindow next; // what the owner opens in its place
+        QVERIFY(next.windowTitle().startsWith(QStringLiteral("Снігопад")));
+        QCOMPARE(next.settings().language, Language::Ukrainian);
+    }
     void screenshots()
     {
+        applyLanguage(Language::English); // README and guides are in English
         for (Theme t : {Theme::Light, Theme::Dark}) {
             SettingsWindow w;
             Settings s;
             s.theme = t;
             w.setSettings(s);
-            w.resize(640, 820);
+            w.resize(640, 960);
             w.show();
             QVERIFY(QTest::qWaitForWindowExposed(&w));
             const QString suffix = t == Theme::Light ? QStringLiteral("light") : QStringLiteral("dark");
             shoot(w, QStringLiteral("settings-%1.png").arg(suffix));
             w.setHelpVisible(true);
-            w.resize(1010, 820);
+            w.resize(1010, 960);
             QTest::qWait(50);
             shoot(w, QStringLiteral("settings-help-%1.png").arg(suffix));
         }

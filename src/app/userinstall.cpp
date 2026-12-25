@@ -1,4 +1,5 @@
 #include "userinstall.h"
+#include "i18n.h"
 
 #include <QDir>
 #include <QDirIterator>
@@ -37,7 +38,7 @@ bool copyFile(const QString &from, const QString &to, QString *error)
     QDir().mkpath(QFileInfo(to).absolutePath());
     QFile::remove(to);
     if (!QFile::copy(from, to)) {
-        *error = QStringLiteral("Не вдалося скопіювати %1 → %2").arg(from, to);
+        *error = I18n::tr("Could not copy %1 → %2").arg(from, to);
         return false;
     }
     return true;
@@ -107,12 +108,12 @@ QString UserInstall::manifestPath()
 QStringList UserInstall::plan() const
 {
     return {
-        QStringLiteral("Ефект KWin: %1").arg(pluginTarget()),
-        QStringLiteral("Кнопка для панелі: %1").arg(plasmoidTarget()),
-        QStringLiteral("Пункт у меню застосунків: %1").arg(desktopTarget()),
-        QStringLiteral("Команда snowfall: %1 → цей AppImage").arg(binLink()),
-        QStringLiteral("Шлях до ефекту для KWin (діє з наступного входу): %1").arg(envScript()),
-        QStringLiteral("Список встановленого (для видалення): %1").arg(manifestPath()),
+        I18n::tr("KWin effect: %1").arg(pluginTarget()),
+        I18n::tr("Panel button: %1").arg(plasmoidTarget()),
+        I18n::tr("Application menu entry: %1").arg(desktopTarget()),
+        I18n::tr("snowfall command: %1 → this AppImage").arg(binLink()),
+        I18n::tr("Effect path for KWin (works from the next login): %1").arg(envScript()),
+        I18n::tr("List of installed files (for removal): %1").arg(manifestPath()),
     };
 }
 
@@ -145,7 +146,7 @@ bool UserInstall::writeManifest(const QStringList &files, QString *error) const
     QDir().mkpath(QFileInfo(manifestPath()).absolutePath());
     QSaveFile f(manifestPath());
     if (!f.open(QIODevice::WriteOnly | QIODevice::Text)) {
-        *error = QStringLiteral("Не вдалося записати %1").arg(manifestPath());
+        *error = I18n::tr("Could not write %1").arg(manifestPath());
         return false;
     }
     QTextStream out(&f);
@@ -161,13 +162,12 @@ bool UserInstall::install(QString *error)
 {
     const QString appdir = bundleDir();
     if (appdir.isEmpty()) {
-        *error = QStringLiteral("Встановлення в домашню теку доступне лише з AppImage.");
+        *error = I18n::tr("Installing into the home folder is only available from the AppImage.");
         return false;
     }
     // A home-folder copy comes first in KWin's plugin path and would shadow the .deb (and its updates) for good.
     if (QFile::exists(QStringLiteral("/usr/lib/x86_64-linux-gnu/qt6/plugins/kwin/effects/plugins/snowfall.so"))) {
-        *error = QStringLiteral("Снігопад уже встановлено пакетом .deb. Копія в домашній теці затулила б його та його оновлення — "
-                                "оновлюйте пакетом (sudo apt install ./snowfall_….deb).");
+        *error = I18n::tr("Snowfall is already installed as a .deb package. A copy in the home folder would hide it and its updates — update with the package (sudo apt install ./snowfall_….deb).");
         return false;
     }
     // Update over an older version: remove what the old one created first (data and settings stay).
@@ -200,7 +200,7 @@ bool UserInstall::install(QString *error)
         QDir().mkpath(QFileInfo(desktopTarget()).absolutePath());
         QSaveFile f(desktopTarget());
         if (!f.open(QIODevice::WriteOnly | QIODevice::Text)) {
-            *error = QStringLiteral("Не вдалося записати %1").arg(desktopTarget());
+            *error = I18n::tr("Could not write %1").arg(desktopTarget());
             rollback();
             return false;
         }
@@ -211,7 +211,7 @@ bool UserInstall::install(QString *error)
                      QStringLiteral("Exec=\"%1\"").arg(exec));
         f.write(text.toUtf8());
         if (!f.commit()) {
-            *error = QStringLiteral("Не вдалося записати %1").arg(desktopTarget());
+            *error = I18n::tr("Could not write %1").arg(desktopTarget());
             rollback();
             return false;
         }
@@ -232,7 +232,7 @@ bool UserInstall::install(QString *error)
         QDir().mkpath(QFileInfo(envScript()).absolutePath());
         QSaveFile f(envScript());
         if (!f.open(QIODevice::WriteOnly | QIODevice::Text)) {
-            *error = QStringLiteral("Не вдалося записати %1").arg(envScript());
+            *error = I18n::tr("Could not write %1").arg(envScript());
             rollback();
             return false;
         }
@@ -245,7 +245,7 @@ bool UserInstall::install(QString *error)
             << EnvEnd << '\n';
         out.flush();
         if (!f.commit()) {
-            *error = QStringLiteral("Не вдалося записати %1").arg(envScript());
+            *error = I18n::tr("Could not write %1").arg(envScript());
             rollback();
             return false;
         }
@@ -263,7 +263,7 @@ bool UserInstall::uninstall(QString *error)
 {
     const QStringList lines = readManifest();
     if (lines.isEmpty()) {
-        *error = QStringLiteral("Snowfall не встановлено в домашню теку.");
+        *error = I18n::tr("Snowfall is not installed in the home folder.");
         return false;
     }
     for (const QString &line : lines) {

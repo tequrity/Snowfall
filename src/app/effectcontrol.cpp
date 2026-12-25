@@ -1,4 +1,5 @@
 #include "effectcontrol.h"
+#include "i18n.h"
 
 #include <KConfigGroup>
 #include <KSharedConfig>
@@ -39,7 +40,7 @@ QStringList effectsProperty(const QString &name, QString *error)
     QDBusReply<QDBusVariant> reply = QDBusConnection::sessionBus().call(msg);
     if (!reply.isValid()) {
         if (error) {
-            *error = QStringLiteral("KWin не відповідає: %1").arg(reply.error().message());
+            *error = I18n::tr("KWin does not respond: %1").arg(reply.error().message());
         }
         return {};
     }
@@ -75,7 +76,7 @@ bool EffectControl::isLoaded() const
     auto iface = effects();
     QDBusReply<bool> reply = iface.call(QStringLiteral("isEffectLoaded"), Id);
     if (!reply.isValid()) {
-        m_error = QStringLiteral("KWin не відповідає: %1").arg(reply.error().message());
+        m_error = I18n::tr("KWin does not respond: %1").arg(reply.error().message());
         return false;
     }
     m_error.clear();
@@ -95,11 +96,11 @@ bool EffectControl::setEnabled(bool enabled) const
     if (enabled) {
         QDBusReply<bool> reply = iface.call(QStringLiteral("loadEffect"), Id);
         if (!reply.isValid()) {
-            m_error = QStringLiteral("KWin не відповідає: %1").arg(reply.error().message());
+            m_error = I18n::tr("KWin does not respond: %1").arg(reply.error().message());
             return false;
         }
         if (!reply.value() && !isLoaded()) {
-            m_error = QStringLiteral("KWin не зміг завантажити ефект. Якщо його щойно встановлено в домашню теку, вийдіть із сесії та увійдіть знову.");
+            m_error = I18n::tr("KWin could not load the effect. If it was just installed into your home folder, log out and back in.");
             return false;
         }
     } else {
@@ -116,11 +117,11 @@ bool EffectControl::restart() const
     iface.call(QStringLiteral("unloadEffect"), Id);
     QDBusReply<bool> reply = iface.call(QStringLiteral("loadEffect"), Id);
     if (!reply.isValid()) {
-        m_error = QStringLiteral("KWin не відповідає: %1").arg(reply.error().message());
+        m_error = I18n::tr("KWin does not respond: %1").arg(reply.error().message());
         return false;
     }
     if (!isLoaded()) {
-        m_error = QStringLiteral("KWin не зміг завантажити ефект після перезапуску.");
+        m_error = I18n::tr("KWin could not load the effect after the restart.");
         return false;
     }
     m_error.clear();
@@ -160,5 +161,12 @@ QString EffectControl::stats() const
     QDBusReply<QString> reply = iface.call(QStringLiteral("stats"));
     return reply.isValid() ? reply.value() : QString();
 }
+
+#ifndef Q_OS_WIN
+std::unique_ptr<SnowBackend> createBackend()
+{
+    return std::make_unique<EffectControl>();
+}
+#endif
 
 } // namespace Snowfall

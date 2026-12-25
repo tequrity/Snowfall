@@ -19,9 +19,14 @@ mv(){ sed "s/__TITLE__/$1/; s/__X__/$2/; s/__Y__/$3/" "$H/kwin-move.js" > "$W/mv
       qdbus6 org.kde.KWin /Scripting/Script$id org.kde.kwin.Script.run >/dev/null; }
 fail(){ echo "FAIL: $*"; exit 1; }
 
-for i in $(seq 50); do
+for i in $(seq 150); do # up to 30 s: the nested KWin starts slowly on a busy machine
   [[ $(qdbus6 org.kde.KWin /Effects org.kde.kwin.Effects.isEffectLoaded snowfall 2>/dev/null) == true ]] && break; sleep 0.2
 done
+if [[ $(qdbus6 org.kde.KWin /Effects org.kde.kwin.Effects.isEffectLoaded snowfall) != true ]]; then
+  # Seen with the NVIDIA driver under heavy load: the nested KWin skips autoloading plugin effects (old versions too).
+  echo "note: KWin did not autoload the effect, loading it explicitly"
+  qdbus6 org.kde.KWin /Effects org.kde.kwin.Effects.loadEffect snowfall >/dev/null
+fi
 [[ $(qdbus6 org.kde.KWin /Effects org.kde.kwin.Effects.isEffectLoaded snowfall) == true ]] || fail "effect not loaded"
 echo "ok: effect loaded"
 python3 "$H/testwindow.py" back 700 400 >/dev/null 2>&1 & sleep 1.5

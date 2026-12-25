@@ -1,12 +1,14 @@
 // Talks to KWin over D-Bus: turn the effect on/off, apply settings, shake/clear snow.
 #pragma once
 
+#include "snowbackend.h"
+
 #include <QString>
 
 namespace Snowfall
 {
 
-class EffectControl
+class EffectControl : public SnowBackend
 {
 public:
     static constexpr const char *EffectId = "snowfall";
@@ -16,21 +18,21 @@ public:
     QString effectId() const;
 
     /// KWin knows the plugin (installed in a plugin path KWin scans).
-    bool isAvailable() const;
-    bool isLoaded() const;
+    bool isAvailable() const override;
+    bool isLoaded() const override;
     /// Load/unload now and remember the choice for the next login (kwinrc [Plugins]).
-    bool setEnabled(bool enabled) const;
+    bool setEnabled(bool enabled) const override;
     /// Unload and load the effect again: picks up a newly installed version without a re-login.
-    bool restart() const;
+    bool restart() const override;
     /// Version of the running effect (from its stats), empty if not running.
-    QString runningVersion() const;
+    QString runningVersion() const override;
     /// Ask the running effect to re-read snowfallrc.
-    void reconfigure() const;
-    void shakeAll() const;
-    void clearAll() const;
-    QString stats() const;
+    void reconfigure() const override;
+    void shakeAll() const override;
+    void clearAll() const override;
+    QString stats() const override;
     /// Last D-Bus error, human readable (Ukrainian), empty if none.
-    QString lastError() const
+    QString lastError() const override
     {
         return m_error;
     }

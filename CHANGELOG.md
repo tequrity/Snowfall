@@ -2,6 +2,30 @@
 
 All notable changes to Snowfall. Versions follow [semver](https://semver.org/).
 
+## [1.4.0] — 2026-12-25
+
+- **Snowfall for Windows 10 and 11**, with the same snow, drifts and shaking as on Linux:
+  - `Snowfall-1.4.0-windows-setup.exe` installs for your user only, no administrator password. It updates an
+    installed version and keeps its settings, refuses to put an older version over a newer one, and can start
+    Snowfall with Windows and add the `snowfall` command to the terminal;
+  - `Snowfall-1.4.0-windows-portable.zip` runs from any folder and keeps its settings in `data\` next to it;
+  - the ❄ icon next to the clock turns the snow on and off; its right-click menu has shake, clear, settings,
+    *Start with Windows* and quit;
+  - snow settles on windows and on the taskbar; window drifts hide behind the windows above them.
+  - Windows-only limit: snow is always drawn above windows. The packages are not code-signed, so SmartScreen
+    asks once: **More info → Run anyway**.
+- **English and Ukrainian.** The settings window, the help, the ❄ menus, the panel button, the `snowfall` command
+  and the Windows installer speak both. English is the default; choose Ukrainian under
+  **Appearance → Language** (or in the first step of the Windows installer). The window reopens in the new
+  language at once.
+- **Updates from GitHub.** Snowfall checks for a new release once a day (can be turned off under **Updates**)
+  and offers **Update to …**: the Windows installer and the Linux `.deb` are downloaded, checked against the
+  release's SHA-256 sums and installed (on Linux after one password prompt, and the snow restarts by itself);
+  the AppImage and the portable Windows version open the download page.
+- Licensed under MIT.
+- What to do differently: Snowfall now starts in English. To keep Ukrainian, choose it once under
+  **Appearance → Language**.
+
 ## [1.3.3] — 2026-12-25
 
 - Shaking looks more natural: fewer, heavier pieces — about a third are small clumps that drop fast and break
@@ -28,7 +52,7 @@ All notable changes to Snowfall. Versions follow [semver](https://semver.org/).
   an uneven overhang with drips and a soft contact shadow, and glinting crystals. If the shader can't be built on
   a system, the simpler 1.2.0 look is used.
 - The settings window shows the version — in the title and at the bottom. If KWin still runs an older effect,
-  the bottom line says so and suggests <kbd>Перезапустити</kbd>.
+  the bottom line says so and suggests <kbd>Restart</kbd>.
 
 ## [1.2.0] — 2026-12-25
 
@@ -52,8 +76,8 @@ All notable changes to Snowfall. Versions follow [semver](https://semver.org/).
 
 ## [1.1.0] — 2026-12-25
 
-- **Restart without logging out.** New `snowfall restart`, the <kbd>Перезапустити</kbd> button in the settings
-  window and *Перезапустити (підхопити нову версію)* in the ❄ panel menu. After installing a new version, restart
+- **Restart without logging out.** New `snowfall restart`, the <kbd>Restart</kbd> button in the settings
+  window and *Restart (pick up a new version)* in the ❄ panel menu. After installing a new version, restart
   the effect and the new code runs right away.
 - How: KWin now loads a tiny loader (`snowfall.so`) that opens the newest versioned effect library
   (`kwin/effects/snowfall/libsnowfall-effect-<version>.so`) every time the effect starts.
@@ -79,7 +103,7 @@ All notable changes to Snowfall. Versions follow [semver](https://semver.org/).
 ## [1.0.1] — 2026-12-25
 
 - Fixed: `snowfall on`/`toggle` and the panel button failed on a real Plasma session with
-  «KWin не відповідає: No such method 'listOfEffects'» — KWin exposes the effect list as a D-Bus property.
+  "KWin does not respond: No such method 'listOfEffects'" — KWin exposes the effect list as a D-Bus property.
   Nothing to do differently: install the new package, the panel button starts working.
 
 ## [1.0.0] — 2026-12-25
@@ -102,4 +126,4 @@ First release as a proper application (replaces the `~/.local/bin/snowfall` Pyth
   home folder without root; needs one re-login).
 
 What to do differently: the old prototype (`~/.local/bin/snowfall` script and the `org.local.snowfall` panel widget)
-is no longer needed — remove it and add the new ❄ widget "Снігопад" to the panel.
+is no longer needed — remove it and add the new ❄ widget "Snowfall" to the panel.
