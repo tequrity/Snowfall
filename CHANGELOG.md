@@ -2,6 +2,15 @@
 
 All notable changes to Snowfall. Versions follow [semver](https://semver.org/).
 
+## [1.5.1] — 2026-12-26
+
+- Fixed: the panel widget's **About** page and the effect's entry in **Desktop Effects** said *License: Proprietary*;
+  Snowfall is MIT-licensed.
+- Every package now carries the licence texts (Snowfall's MIT licence and the one of the bundled Monocypher
+  library); the Debian package has the `copyright` file Debian expects.
+- Note: Plasma reads the panel widget's details once per session, so **About** may show an older version until the
+  next login.
+
 ## [1.5.0] — 2026-12-25
 
 - **Snow on every Linux desktop.** Besides the KWin effect, Snowfall now has its own drawing layer on top of the

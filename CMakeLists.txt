@@ -68,4 +68,9 @@ endif()
 
 if(NOT WIN32)
     install(DIRECTORY plasmoid/org.tequrity.snowfall DESTINATION ${KDE_INSTALL_DATADIR}/plasma/plasmoids)
+    # Licence texts travel with every Linux package and the AppImage: Snowfall (MIT) and the vendored Monocypher
+    # (BSD-2-Clause or CC0), whose notice must accompany binary copies.
+    install(FILES LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/doc/snowfall)
+    install(FILES third_party/monocypher/LICENCE.md DESTINATION ${CMAKE_INSTALL_DATADIR}/doc/snowfall
+            RENAME LICENSE-Monocypher.md)
 endif()

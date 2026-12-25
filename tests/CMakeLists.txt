@@ -131,3 +131,6 @@ target_link_libraries(test_soak PRIVATE snowfallcore Qt6::Test)
 add_test(NAME test_soak COMMAND test_soak)
 add_test(NAME test_soak_long CONFIGURATIONS soak COMMAND test_soak)
 set_tests_properties(test_soak_long PROPERTIES ENVIRONMENT "SNOWFALL_SOAK_MINUTES=30" LABELS soak TIMEOUT 1800)
+
+# Plugin metadata (widget, effect) and the Arch package agree with LICENSE and VERSION.
+add_test(NAME metadata COMMAND sh ${CMAKE_SOURCE_DIR}/tests/check-metadata.sh ${CMAKE_SOURCE_DIR})

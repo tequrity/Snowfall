@@ -92,6 +92,11 @@ have() { grep -qx "$1" <<<"$listed"; }
 have /usr/bin/snowfall || fail "/usr/bin/snowfall not in the package"
 have /usr/share/applications/org.tequrity.snowfall.desktop && ok "desktop file"
 have /usr/share/plasma/plasmoids/org.tequrity.snowfall/metadata.json && ok "panel widget"
+grep -q '"License": "MIT"' /usr/share/plasma/plasmoids/org.tequrity.snowfall/metadata.json || fail "widget metadata licence is not MIT"
+have /usr/share/doc/snowfall/LICENSE && have /usr/share/doc/snowfall/LICENSE-Monocypher.md && ok "licence texts (MIT, Monocypher)"
+if [[ $family == debian ]]; then
+  grep -q '^License: MIT' /usr/share/doc/snowfall/copyright && ok "Debian copyright file" || fail "no /usr/share/doc/snowfall/copyright"
+fi
 have /usr/share/snowfall/kwin-windows.js || fail "KWin window script missing (share/snowfall/kwin-windows.js)"
 ok "KWin window script"
 have /usr/share/gnome-shell/extensions/snowfall@tequrity.github.io/metadata.json || fail "GNOME Shell extension missing"

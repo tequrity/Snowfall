@@ -102,6 +102,15 @@ build_deb() {
   [[ -z $upstream ]] || relation="Enhances: kwin-wayland"
   mkdir -p "$st/DEBIAN" "$st/usr/share/doc/snowfall"
   cp "$ROOT/CHANGELOG.md" "$st/usr/share/doc/snowfall/"
+  # Debian wants /usr/share/doc/<package>/copyright (machine-readable format 1.0).
+  {
+    printf 'Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/\nUpstream-Name: Snowfall\n'
+    printf 'Source: https://github.com/tequrity/Snowfall\n\nFiles: *\nCopyright: 2026 tequrity\nLicense: MIT\n\n'
+    printf 'Files: third_party/monocypher/*\nCopyright: 2017-2023 Loup Vaillant, Michael Savage, Fabio Scotoni\n'
+    printf 'License: BSD-2-Clause or CC0-1.0\n Full text: /usr/share/doc/snowfall/LICENSE-Monocypher.md\n\n'
+    printf 'License: MIT\n'
+    tail -n +3 "$ROOT/LICENSE" | sed -e 's/^$/./' -e 's/^/ /'
+  } > "$st/usr/share/doc/snowfall/copyright"
   # Library dependencies of everything except the effect: KWin brings the libraries the effect needs when it loads
   # it, and requiring them would install KWin on every desktop.
   local shlibs elfs=() f

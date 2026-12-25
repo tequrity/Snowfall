@@ -8,8 +8,8 @@
     "Icon": "weather-snow",
     "Authors": [{ "Name": "tequrity" }],
     "Category": "Fun and Games",
-    "License": "Proprietary",
-    "Version": "1.5.0"
+    "License": "MIT",
+    "Version": "1.5.1"
   },
   "KPackageStructure": "Plasma/Applet",
   "X-Plasma-API-Minimum-Version": "6.0"

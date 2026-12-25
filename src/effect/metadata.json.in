@@ -6,7 +6,7 @@
         "Description[uk]": "Сніг падає на робочий стіл, налипає на вікна й струшується, коли їх рухати",
         "Category": "Appearance",
         "EnabledByDefault": false,
-        "License": "Proprietary",
+        "License": "MIT",
         "Version": "@SNOWFALL_VERSION@"
     },
     "X-KDE-Ordering": 95,

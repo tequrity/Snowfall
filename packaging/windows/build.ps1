@@ -55,6 +55,8 @@ Native 'windeployqt'
 $crt = Get-ChildItem "$env:VCToolsRedistDir\x64" -Directory -Filter 'Microsoft.VC*.CRT' | Select-Object -First 1
 Copy-Item "$($crt.FullName)\*.dll" $stage -ErrorAction Stop
 Copy-Item "$src\CHANGELOG.md" $stage
+Copy-Item "$src\LICENSE" "$stage\LICENSE.txt"
+Copy-Item "$src\third_party\monocypher\LICENCE.md" "$stage\LICENSE-Monocypher.md"
 
 New-Item -ItemType Directory -Force $out | Out-Null
 Get-ChildItem $out -Filter 'Snowfall-*' | Remove-Item -Force
