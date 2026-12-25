@@ -10,3 +10,7 @@
 1.4.1|Snowfall-1.4.1-x86_64.AppImage|ceabd5324346aa80cbecff811e512207b2071f29d805f2bc98d82c1fc926f85e
 1.4.1|Snowfall-1.4.1-windows-setup.exe|c221b6b9da43c40eab7da4e68a58d17476440797eaa07043bf97cda65602f080
 1.4.1|Snowfall-1.4.1-windows-portable.zip|e4e542a8db6bfa0cfd651669eab495069f54623db254aa084c22d885d4865d0b
+1.5.0|snowfall_1.5.0_amd64.deb|0ff1423a8e9b9478f198aee148b6daa436ebf64d14a18da6b9d8debabafb2872
+1.5.0|Snowfall-1.5.0-x86_64.AppImage|673054ada3636c11cd17789db65659ade58a144b9ad1b9bb667ad127d4853b43
+1.5.0|Snowfall-1.5.0-windows-setup.exe|76c369de033b8e64163c077dff103bf90a79bfd7e1aed1bf50116750bf4b5a50
+1.5.0|Snowfall-1.5.0-windows-portable.zip|0bd9aac0327323a2d5e201ae570288c425fff1b66781eb985b965356acf21d55
