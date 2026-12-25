@@ -1,5 +1,5 @@
-// Command channel between `snowfall <command>` and the running Snowfall process (Windows: the tray app that draws
-// the snow). One request per connection: a command word and a newline; the answer is one line of JSON.
+// Command channel between `snowfall <command>` and the running Snowfall process that draws the snow (Windows: the
+// tray app; Linux without the KWin effect: `snowfall daemon`). One request per connection: a command word and a newline; the answer is one line of JSON.
 #pragma once
 
 #include "snowbackend.h"
@@ -68,6 +68,7 @@ public:
         return false;
     }
     QString unavailableText() const override;
+    EngineInfo engineInfo() const override;
     /// Ask the running process to open its settings window / to exit. False if it is not running.
     bool showSettings() const;
     bool quit() const;

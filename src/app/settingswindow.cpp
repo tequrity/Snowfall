@@ -5,6 +5,7 @@
 
 #include "settingsfile.h"
 #ifndef Q_OS_WIN
+#include "autostart.h"
 #include "userinstall.h"
 #endif
 
@@ -317,6 +318,17 @@ SettingsWindow::SettingsWindow(QWidget *parent)
         m_language->setCurrentIndex(m_language->findData(int(m_settings.language)));
     });
     look->addRow(I18n::tr("Language"), m_language);
+#ifndef Q_OS_WIN
+    // The overlay engine is a background process: offer to start it at login (the KWin effect starts with KWin).
+    m_autostart = new QCheckBox(I18n::tr("Start Snowfall at login"));
+    m_autostart->setObjectName(QStringLiteral("autostart"));
+    m_autostart->setChecked(Autostart::isEnabled());
+    connect(m_autostart, &QCheckBox::toggled, this, [](bool on) {
+        Autostart::setEnabled(on);
+    });
+    look->addRow(QString(), m_autostart);
+    look->setRowVisible(m_autostart, m_control.engineInfo().engine == QLatin1String("overlay"));
+#endif
 
     QFormLayout *updates = group_(I18n::tr("Updates"));
     m_autoUpdate = new QCheckBox(I18n::tr("Check for new versions once a day (asks GitHub)"));
@@ -428,6 +440,14 @@ SettingsWindow::SettingsWindow(QWidget *parent)
     m_version->setTextInteractionFlags(Qt::TextSelectableByMouse);
     m_version->setEnabled(false); // muted text
     col->addWidget(m_version);
+#ifndef Q_OS_WIN
+    m_engine = new QLabel;
+    m_engine->setObjectName(QStringLiteral("engine"));
+    m_engine->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    m_engine->setWordWrap(true);
+    m_engine->setEnabled(false); // muted text
+    col->addWidget(m_engine);
+#endif
 
     // Help side panel
     m_help = new QTextBrowser;
@@ -552,6 +572,16 @@ void SettingsWindow::refreshState()
         m_version->setEnabled(false);
     }
     m_version->setText(version);
+#ifndef Q_OS_WIN
+    const SnowBackend::EngineInfo engine = m_control.engineInfo();
+    if (engine.engine == QLatin1String("kwin-effect")) {
+        m_engine->setText(I18n::tr("Drawn by the KWin effect"));
+    } else if (!engine.surface.isEmpty()) {
+        m_engine->setText(I18n::tr("Drawn by Snowfall over the windows (%1, windows: %2)").arg(engine.surface, engine.windowSource));
+    } else {
+        m_engine->setText(I18n::tr("Drawn by Snowfall over the windows"));
+    }
+#endif
 
 #ifdef Q_OS_WIN
     m_banner->hide(); // the snow engine is part of the program: nothing to install separately

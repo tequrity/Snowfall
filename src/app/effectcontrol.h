@@ -26,6 +26,12 @@ public:
     bool restart() const override;
     /// Version of the running effect (from its stats), empty if not running.
     QString runningVersion() const override;
+    /// KWin can load the installed effect (OpenGL compositing, built for this KWin version).
+    bool isSupported() const;
+    EngineInfo engineInfo() const override
+    {
+        return {QStringLiteral("kwin-effect"), QStringLiteral("kwin"), QStringLiteral("kwin")};
+    }
     /// Ask the running effect to re-read snowfallrc.
     void reconfigure() const override;
     void shakeAll() const override;

@@ -10,6 +10,7 @@
 #endif
 
 #include <QApplication>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDir>
 #include <QPushButton>
@@ -163,12 +164,53 @@ private Q_SLOTS:
 #else
     void windowWorksWithoutKWin()
     {
+        if (qEnvironmentVariable("SNOWFALL_ENGINE") == QLatin1String("overlay")) {
+            QSKIP("the overlay engine is chosen: KWin is not used");
+        }
         // The test bus has no KWin: toggle must be disabled and say why, not crash.
         SettingsWindow w;
         auto buttons = w.findChildren<QPushButton *>();
         QVERIFY(std::any_of(buttons.begin(), buttons.end(), [](QPushButton *b) {
             return b->isCheckable() && !b->isEnabled();
         }));
+    }
+    void overlayEngineHidesBehindWindowsAndOffersAutostart()
+    {
+        if (qEnvironmentVariable("SNOWFALL_ENGINE") != QLatin1String("overlay")) {
+            QSKIP("only when the overlay engine is chosen");
+        }
+        // An overlay is above every window: "behind windows" cannot be honoured; the daemon can start at login.
+        SettingsWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        const auto combos = w.findChildren<QComboBox *>();
+        const auto layer = std::find_if(combos.begin(), combos.end(), [](QComboBox *c) {
+            return c->findData(int(SnowLayer::BehindWindows)) >= 0 && c->count() == 2;
+        });
+        QVERIFY(layer != combos.end());
+        QVERIFY(!(*layer)->isVisible());
+        auto *autostart = w.findChild<QCheckBox *>(QStringLiteral("autostart"));
+        QVERIFY(autostart && autostart->isVisible());
+        auto *engine = w.findChild<QLabel *>(QStringLiteral("engine"));
+        QVERIFY(engine);
+        QCOMPARE(engine->text(), I18n::tr("Drawn by Snowfall over the windows"));
+        // The toggle works (it would start the daemon): enabled, unlike without KWin in effect mode.
+        auto buttons = w.findChildren<QPushButton *>();
+        QVERIFY(std::any_of(buttons.begin(), buttons.end(), [](QPushButton *b) {
+            return b->isCheckable() && b->isEnabled();
+        }));
+    }
+    void effectEngineShowsNoAutostart()
+    {
+        if (qEnvironmentVariable("SNOWFALL_ENGINE") != QLatin1String("kwin-effect")) {
+            QSKIP("only when the KWin effect is chosen");
+        }
+        SettingsWindow w;
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        auto *autostart = w.findChild<QCheckBox *>(QStringLiteral("autostart"));
+        QVERIFY(autostart && !autostart->isVisible());
+        QCOMPARE(w.findChild<QLabel *>(QStringLiteral("engine"))->text(), I18n::tr("Drawn by the KWin effect"));
     }
 #endif
     void englishIsTheDefaultWhateverTheSystemLanguage()

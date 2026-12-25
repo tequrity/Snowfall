@@ -1,11 +1,16 @@
 #include "trayapp.h"
 #include "i18n.h"
 
+#include "autostart.h"
 #include "controlchannel.h"
 #include "settingsfile.h"
 #include "settingswindow.h"
 #include "settingsstore.h"
 #include "updater.h"
+#ifndef Q_OS_WIN
+#include "effectcontrol.h"
+#include "enginechoice.h"
+#endif
 
 #include <QAction>
 #include <QApplication>
@@ -14,23 +19,16 @@
 #include <QIcon>
 #include <QMenu>
 #include <QProcess>
-#include <QSettings>
 #include <QSystemTrayIcon>
 #include <QThread>
 #include <QTimer>
 
 namespace Snowfall
 {
-namespace Win
-{
 
 namespace
 {
 TrayController *g_instance = nullptr;
-
-const QString RunKey = QStringLiteral("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Run");
-const QString RunValue = QStringLiteral("Snowfall"); // the installer writes the same value
-
 
 QIcon appIcon()
 {
@@ -38,8 +36,21 @@ QIcon appIcon()
     for (int s : {16, 24, 32, 48, 64, 256}) {
         icon.addFile(QStringLiteral(":/icons/snowfall-%1.png").arg(s), QSize(s, s));
     }
+#ifndef Q_OS_WIN
+    return QIcon::fromTheme(QStringLiteral("org.tequrity.snowfall"), icon); // the installed icon if the theme has it
+#else
     return icon;
+#endif
 }
+
+#ifndef Q_OS_WIN
+// The program to start as the daemon: the AppImage itself when running from one.
+QString selfProgram()
+{
+    const QString appImage = qEnvironmentVariable("APPIMAGE");
+    return appImage.isEmpty() ? QCoreApplication::applicationFilePath() : appImage;
+}
+#endif
 
 // SnowBackend for the settings window and the command channel inside the tray process: direct calls.
 class LocalBackend : public SnowBackend
@@ -96,6 +107,10 @@ public:
     QString unavailableText() const override
     {
         return I18n::tr("The snow could not be started.");
+    }
+    EngineInfo engineInfo() const override
+    {
+        return m_c.engineInfo();
     }
 
 private:
@@ -162,14 +177,23 @@ Settings TrayController::loadSettings() const
 
 void TrayController::start(bool background)
 {
-    m_tray = new QSystemTrayIcon(appIcon(), this);
-    buildMenu();
-    connect(m_tray, &QSystemTrayIcon::activated, this, [this](QSystemTrayIcon::ActivationReason r) {
-        if (r == QSystemTrayIcon::Trigger) {
-            setSnowing(!isSnowing()); // one click on ❄ = on/off, like the panel button on Linux
-        }
-    });
-    m_tray->show();
+#ifdef Q_OS_WIN
+    const bool haveTray = true;
+    const QString welcome = I18n::tr("Snow is falling. The ❄ icon next to the clock: a click turns the snow on and off, a right click opens the menu and settings.");
+#else
+    const bool haveTray = QSystemTrayIcon::isSystemTrayAvailable(); // GNOME without AppIndicator has none: no icon then
+    const QString welcome = I18n::tr("Snow is falling. The ❄ icon in the panel: a click turns the snow on and off, a right click opens the menu and settings.");
+#endif
+    if (haveTray) {
+        m_tray = new QSystemTrayIcon(appIcon(), this);
+        buildMenu();
+        connect(m_tray, &QSystemTrayIcon::activated, this, [this](QSystemTrayIcon::ActivationReason r) {
+            if (r == QSystemTrayIcon::Trigger) {
+                setSnowing(!isSnowing()); // one click on ❄ = on/off, like the panel button on Linux
+            }
+        });
+        m_tray->show();
+    }
 
     if (rememberedEnabled()) {
         setSnowing(true);
@@ -180,9 +204,8 @@ void TrayController::start(bool background)
     const bool welcomed = store->value(QStringLiteral("Welcomed"), false).toBool();
     if (!background) {
         showSettings();
-    } else if (!welcomed) {
-        m_tray->showMessage(I18n::tr("Snowfall"), I18n::tr("Snow is falling. The ❄ icon next to the clock: a click turns the snow on and off, a right click opens the menu and settings."),
-                            appIcon(), 8000);
+    } else if (!welcomed && m_tray) {
+        m_tray->showMessage(I18n::tr("Snowfall"), welcome, appIcon(), 8000);
     }
     if (!welcomed) {
         store->setValue(QStringLiteral("Welcomed"), true);
@@ -193,25 +216,40 @@ void TrayController::start(bool background)
     m_updater = new Updater(this);
     connect(m_updater, &Updater::available, this, [this](const ReleaseInfo &release) {
         auto store = openSettingsStore();
-        if (store->value(QStringLiteral("NotifiedVersion"), QString()).toString() == release.version) {
-            return; // told once per version
+        if (!m_tray || store->value(QStringLiteral("NotifiedVersion"), QString()).toString() == release.version) {
+            return; // told once per version (without a tray the settings window shows it)
         }
         store->setValue(QStringLiteral("NotifiedVersion"), release.version);
         store->sync();
         m_tray->showMessage(I18n::tr("Snowfall %1 is available").arg(release.version),
                             I18n::tr("Click here, then “Update to %1” in the settings.").arg(release.version), appIcon(), 15000);
     });
-    connect(m_tray, &QSystemTrayIcon::messageClicked, this, [this] {
-        showSettings();
-        if (m_settings) {
-            m_settings->checkForUpdates();
-        }
-    });
+    if (m_tray) {
+        connect(m_tray, &QSystemTrayIcon::messageClicked, this, [this] {
+            showSettings();
+            if (m_settings) {
+                m_settings->checkForUpdates();
+            }
+        });
+    }
     auto *timer = new QTimer(this);
     timer->setInterval(6 * 3600 * 1000);
     connect(timer, &QTimer::timeout, this, &TrayController::checkForUpdatesInBackground);
     timer->start();
     QTimer::singleShot(60 * 1000, this, &TrayController::checkForUpdatesInBackground);
+    quitIfIdle();
+}
+
+void TrayController::quitIfIdle()
+{
+#ifndef Q_OS_WIN
+    // Deferred: let the answer to the command that turned the snow off reach the CLI first.
+    QTimer::singleShot(500, this, [this] {
+        if (!m_tray && !isSnowing() && !m_settings) {
+            quit();
+        }
+    });
+#endif
 }
 
 void TrayController::checkForUpdatesInBackground()
@@ -224,6 +262,9 @@ void TrayController::checkForUpdatesInBackground()
 // The menu is built again when the interface language changes.
 void TrayController::buildMenu()
 {
+    if (!m_tray) {
+        return;
+    }
     QMenu *old = m_tray->contextMenu();
     auto *menu = new QMenu;
     m_snowAction = menu->addAction(I18n::tr("Snow is falling"));
@@ -233,7 +274,11 @@ void TrayController::buildMenu()
     menu->addAction(I18n::tr("Clear all snow"), this, &TrayController::clear);
     menu->addSeparator();
     menu->addAction(I18n::tr("Settings…"), this, &TrayController::showSettings);
+#ifdef Q_OS_WIN
     m_autostartAction = menu->addAction(I18n::tr("Start with Windows"));
+#else
+    m_autostartAction = menu->addAction(I18n::tr("Start at login"));
+#endif
     m_autostartAction->setCheckable(true);
     m_autostartAction->setChecked(autostartEnabled());
     connect(m_autostartAction, &QAction::triggered, this, [](bool on) { setAutostart(on); });
@@ -265,6 +310,9 @@ bool TrayController::setSnowing(bool on)
         rememberEnabled(on);
     }
     updateTray();
+    if (!on) {
+        quitIfIdle();
+    }
     return ok;
 }
 
@@ -294,6 +342,15 @@ QString TrayController::stats() const
     return m_engine.stats();
 }
 
+SnowBackend::EngineInfo TrayController::engineInfo() const
+{
+#ifdef Q_OS_WIN
+    return {}; // one engine only: nothing to tell
+#else
+    return {QStringLiteral("overlay"), m_engine.surfaceName(), m_engine.windowSourceName()};
+#endif
+}
+
 void TrayController::showSettings()
 {
     if (!m_settings) {
@@ -309,6 +366,7 @@ void TrayController::openSettingsWindow(const QRect &geometry)
 {
     m_settings = new SettingsWindow;
     m_settings->setAttribute(Qt::WA_DeleteOnClose);
+    connect(m_settings, &QObject::destroyed, this, &TrayController::quitIfIdle);
     m_settings->setWindowIcon(appIcon());
     if (geometry.isValid()) {
         m_settings->setGeometry(geometry);
@@ -350,18 +408,12 @@ void TrayController::updateTray()
 
 bool TrayController::autostartEnabled()
 {
-    return QSettings(RunKey, QSettings::NativeFormat).contains(RunValue);
+    return Autostart::isEnabled();
 }
 
 void TrayController::setAutostart(bool on)
 {
-    QSettings run(RunKey, QSettings::NativeFormat);
-    if (on) {
-        const QString exe = QDir::toNativeSeparators(QCoreApplication::applicationDirPath() + QStringLiteral("/snowfall.exe"));
-        run.setValue(RunValue, QStringLiteral("\"%1\" --background").arg(exe));
-    } else {
-        run.remove(RunValue);
-    }
+    Autostart::setEnabled(on);
 }
 
 int runTray(QApplication &app, bool background)
@@ -381,19 +433,20 @@ int runTray(QApplication &app, bool background)
     return app.exec();
 }
 
-} // namespace Win
-
-std::unique_ptr<SnowBackend> createBackend()
+std::unique_ptr<SnowBackend> makeChannelBackend()
 {
-    if (Win::TrayController *c = Win::TrayController::instance()) {
-        return Win::makeLocalBackend(*c); // inside the tray process: the settings window talks to the engine directly
-    }
     // `snowfall <command>`: talk to the tray process, start it when needed.
     ChannelBackend::Hooks hooks;
-    hooks.remember = [](bool on) { Win::rememberEnabled(on); };
+    hooks.remember = [](bool on) { rememberEnabled(on); };
     hooks.launch = [](QString *error) {
+#ifdef Q_OS_WIN
         const QString exe = QCoreApplication::applicationDirPath() + QStringLiteral("/snowfall.exe");
-        if (!QProcess::startDetached(exe, {QStringLiteral("--background")})) {
+        const QStringList args{QStringLiteral("--background")};
+#else
+        const QString exe = selfProgram();
+        const QStringList args{QStringLiteral("daemon"), QStringLiteral("--background")};
+#endif
+        if (!QProcess::startDetached(exe, args)) {
             *error = I18n::tr("Could not start %1").arg(QDir::toNativeSeparators(exe));
             return false;
         }
@@ -409,5 +462,26 @@ std::unique_ptr<SnowBackend> createBackend()
     };
     return std::make_unique<ChannelBackend>(controlChannelName(), hooks);
 }
+
+#ifdef Q_OS_WIN
+std::unique_ptr<SnowBackend> createBackend()
+{
+    if (TrayController *c = TrayController::instance()) {
+        return makeLocalBackend(*c); // inside the tray process: the settings window talks to the engine directly
+    }
+    return makeChannelBackend();
+}
+#else
+std::unique_ptr<SnowBackend> createBackend()
+{
+    if (TrayController *c = TrayController::instance()) {
+        return makeLocalBackend(*c); // inside the daemon: the settings window talks to the engine directly
+    }
+    if (selectedEngine() == EngineKind::KWinEffect) {
+        return std::make_unique<EffectControl>();
+    }
+    return makeChannelBackend();
+}
+#endif
 
 } // namespace Snowfall

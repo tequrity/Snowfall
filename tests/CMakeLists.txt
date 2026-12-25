@@ -37,9 +37,15 @@ if(SNOWFALL_BUILD_APP)
         set_tests_properties(test_settingswindow PROPERTIES ENVIRONMENT
             "QT_QPA_PLATFORM=offscreen;APPDATA=${CMAKE_BINARY_DIR}/test-config;USERNAME=snowfall-test;SNOWFALL_UPDATE_URL=http://127.0.0.1:9/none")
     else()
-        # Isolated config dir and a bus without KWin: the window must cope with KWin being absent.
+        # Isolated config dir and a bus without KWin: the window must cope with KWin being absent (the KWin effect
+        # engine is forced: without KWin the overlay engine would be chosen, tested below).
         set_tests_properties(test_settingswindow PROPERTIES ENVIRONMENT
-            "QT_QPA_PLATFORM=offscreen;XDG_CONFIG_HOME=${CMAKE_BINARY_DIR}/test-config;DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent;SNOWFALL_UPDATE_URL=http://127.0.0.1:9/none")
+            "QT_QPA_PLATFORM=offscreen;XDG_CONFIG_HOME=${CMAKE_BINARY_DIR}/test-config;DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent;SNOWFALL_UPDATE_URL=http://127.0.0.1:9/none;SNOWFALL_ENGINE=kwin-effect")
+        # The same window when the overlay daemon draws the snow (none is running for this private runtime dir).
+        file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/test-runtime-overlay)
+        add_test(NAME test_settingswindow_overlay COMMAND test_settingswindow)
+        set_tests_properties(test_settingswindow_overlay PROPERTIES ENVIRONMENT
+            "QT_QPA_PLATFORM=offscreen;XDG_CONFIG_HOME=${CMAKE_BINARY_DIR}/test-config-overlay;XDG_RUNTIME_DIR=${CMAKE_BINARY_DIR}/test-runtime-overlay;DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent;SNOWFALL_UPDATE_URL=http://127.0.0.1:9/none;SNOWFALL_ENGINE=overlay")
     endif()
 endif()
 
@@ -63,4 +69,18 @@ if(SNOWFALL_BUILD_APP AND NOT WIN32)
     add_test(NAME test_effectcontrol COMMAND ${DBUS_RUN_SESSION} -- $<TARGET_FILE:test_effectcontrol>)
     set_tests_properties(test_effectcontrol PROPERTIES ENVIRONMENT
         "QT_QPA_PLATFORM=offscreen;XDG_CONFIG_HOME=${CMAKE_BINARY_DIR}/test-config-dbus")
+endif()
+
+if(NOT WIN32)
+    # Linux overlay engine: desktop rules (pure logic) and the engine choice.
+    add_executable(test_linuxdesktopmodel test_linuxdesktopmodel.cpp)
+    target_link_libraries(test_linuxdesktopmodel PRIVATE snowfalllinux Qt6::Test)
+    add_test(NAME test_linuxdesktopmodel COMMAND test_linuxdesktopmodel)
+    if(SNOWFALL_BUILD_APP)
+        add_executable(test_enginechoice test_enginechoice.cpp)
+        target_link_libraries(test_enginechoice PRIVATE snowfallui Qt6::Test)
+        add_test(NAME test_enginechoice COMMAND test_enginechoice)
+        set_tests_properties(test_enginechoice PROPERTIES ENVIRONMENT
+            "QT_QPA_PLATFORM=offscreen;XDG_CONFIG_HOME=${CMAKE_BINARY_DIR}/test-config-engine;DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent")
+    endif()
 endif()

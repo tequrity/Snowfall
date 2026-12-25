@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# Overlay engine on native Wayland with wlr-layer-shell: headless Sway (pixman renderer, no GPU, no input devices).
+# Runs inside the dev container on a private D-Bus (tests/overlay/run.sh).
+# Usage: tests/overlay/sway.sh <build-dir> <work-dir>
+TEST_NAME="sway (headless, layer shell)"
+source "$(dirname "$0")/common.sh"
+unset DISPLAY WAYLAND_DISPLAY SWAYSOCK
+export WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=${WLR_RENDERER:-pixman} XDG_CURRENT_DESKTOP=sway
+cat > "$WORK/sway.conf" <<CFG
+xwayland disable
+output HEADLESS-1 resolution 1280x800 position 0 0 bg #203040 solid_color
+default_border normal
+CFG
+
+sway -c "$WORK/sway.conf" >"$WORK/sway.log" 2>&1 &
+SWAY=$!
+trap 'kill $SWAY 2>/dev/null' EXIT
+wait_for 15 sh -c 'ls "$XDG_RUNTIME_DIR"/wayland-* >/dev/null 2>&1 && ls "$XDG_RUNTIME_DIR"/sway-ipc.* >/dev/null 2>&1' \
+  || { fail "sway did not start: $(tail -5 "$WORK/sway.log")"; finish; }
+export WAYLAND_DISPLAY=$(basename "$(ls "$XDG_RUNTIME_DIR"/wayland-? | head -1)")
+export SWAYSOCK=$(ls "$XDG_RUNTIME_DIR"/sway-ipc.* | head -1)
+ok "headless sway is up ($WAYLAND_DISPLAY)"
+
+grim "$WORK/before.png" 2>/dev/null
+[[ $(status_field engine) == overlay ]] && ok "engine chosen: overlay" || fail "engine is not overlay: $("$SF" status --json)"
+"$SF" on 2>"$WORK/on.log" || { fail "snowfall on: $(cat "$WORK/on.log")"; finish; }
+ok "snowfall on started the daemon"
+[[ $(status_field surface) == layershell ]] && ok "surface: layershell" || fail "surface is not layershell: $("$SF" status --json)"
+SOURCE=$(status_field windowSource)
+note "window source: $SOURCE"
+foot --title target >/dev/null 2>&1 &
+sleep 12
+stats > "$WORK/stats-1.json"
+G1=$(field 'd["groundVolume"]')
+sleep 6
+G2=$(field 'd["groundVolume"]')
+check "${G1:-0} > 0 and ${G2:-0} > ${G1:-0}" && ok "ground snow grows ($G1 -> $G2)" || fail "no growing ground snow ($G1 -> $G2): $(stats)"
+FPS=$(field 'd["fps"]')
+check "${FPS:-0} > 10" && ok "frames: ${FPS} fps" || fail "too few frames: ${FPS} fps"
+grim "$WORK/sway-snow.png" 2>/dev/null || fail "grim could not take a screenshot"
+# Left third of the screen: foot is tiled into the right part or covers everything; snow is drawn above it anyway.
+N=$(bright "$WORK/sway-snow.png" 0 0 1280 760)
+B=$(bright "$WORK/before.png" 0 0 1280 760)
+check "${N:-0} > ${B:-0} + 40" && ok "the layer-shell surface shows flakes ($B -> $N bright px)" || fail "no flakes in the screenshot ($B -> $N)"
+if [[ $SOURCE != none ]]; then
+  V=$(field 'sum(w["volume"] for w in d["windows"])')
+  check "${V:-0} > 0" && ok "drift on the window (volume $V)" || note "no window drift (tiled window touching the top of the screen catches none)"
+fi
+"$SF" off 2>/dev/null; sleep 0.8
+"$SF" status >/dev/null; [[ $? == 1 ]] && ok "off: status says off" || fail "status after off"
+finish

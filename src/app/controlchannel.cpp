@@ -1,9 +1,12 @@
 #include "controlchannel.h"
 #include "i18n.h"
 
+#include <QFile>
+#include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLocalSocket>
+#include <QRegularExpression>
 
 namespace Snowfall
 {
@@ -15,6 +18,22 @@ constexpr int TimeoutMs = 3000;
 
 QString controlChannelName()
 {
+#ifndef Q_OS_WIN
+    // A socket in the private runtime dir, one per graphical session (display), so that a daemon of another
+    // session (a nested test compositor, a second login) never answers for this one.
+    const QString runtime = qEnvironmentVariable("XDG_RUNTIME_DIR");
+    if (!runtime.isEmpty() && QFileInfo(runtime).isDir()) {
+        QString session = qEnvironmentVariable("WAYLAND_DISPLAY");
+        if (session.isEmpty()) {
+            session = qEnvironmentVariable("DISPLAY");
+        }
+        session.replace(QRegularExpression(QStringLiteral("[^A-Za-z0-9_.-]")), QStringLiteral("_"));
+        const QString path = runtime + QStringLiteral("/snowfall-") + (session.isEmpty() ? QStringLiteral("default") : session);
+        if (QFile::encodeName(path).size() < 100) { // sockaddr_un::sun_path holds 108 bytes
+            return path;
+        }
+    }
+#endif
     QString user = qEnvironmentVariable("USERNAME");
     if (user.isEmpty()) {
         user = qEnvironmentVariable("USER");
@@ -87,6 +106,12 @@ QByteArray ControlServer::handle(const QByteArray &command)
         o.insert(QStringLiteral("error"), m_target.lastError());
     }
     const bool snowing = m_target.isLoaded();
+    const SnowBackend::EngineInfo engine = m_target.engineInfo();
+    if (!engine.engine.isEmpty()) {
+        o.insert(QStringLiteral("engine"), engine.engine);
+        o.insert(QStringLiteral("surface"), engine.surface);
+        o.insert(QStringLiteral("windowSource"), engine.windowSource);
+    }
     o.insert(QStringLiteral("ok"), ok);
     o.insert(QStringLiteral("snowing"), snowing);
     o.insert(QStringLiteral("version"), QStringLiteral(SNOWFALL_VERSION));
@@ -228,6 +253,19 @@ void ChannelBackend::clearAll() const
 QString ChannelBackend::stats() const
 {
     return send("stats").value(QStringLiteral("stats")).toString();
+}
+
+SnowBackend::EngineInfo ChannelBackend::engineInfo() const
+{
+    bool served = false;
+    const QJsonObject o = send("status", &served);
+    EngineInfo info;
+    info.engine = QStringLiteral("overlay"); // the process at the other end always draws the snow itself
+    if (served) {
+        info.surface = o.value(QStringLiteral("surface")).toString();
+        info.windowSource = o.value(QStringLiteral("windowSource")).toString();
+    }
+    return info;
 }
 
 QString ChannelBackend::unavailableText() const

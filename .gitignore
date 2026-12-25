@@ -9,3 +9,5 @@ builds/
 .env
 secrets/
 *.local
+# container / extra build trees
+build-*/

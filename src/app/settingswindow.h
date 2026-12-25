@@ -73,6 +73,8 @@ private:
     QPushButton *m_toggle = nullptr;
     QLabel *m_state = nullptr;
     QLabel *m_version = nullptr;
+    QLabel *m_engine = nullptr;      // Linux: which engine draws the snow
+    QCheckBox *m_autostart = nullptr; // Linux overlay engine: start the background process at login
     QFrame *m_banner = nullptr;
     QLabel *m_bannerText = nullptr;
     QPushButton *m_bannerButton = nullptr;

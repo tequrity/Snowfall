@@ -15,7 +15,7 @@ endfunction()
 if(WIN32)
     # OBJECT, not STATIC: Qt resources (help, icons) in a static library would never be registered.
     add_library(snowfallui OBJECT settingsfile.cpp language.cpp updater.cpp settingswindow.cpp controlchannel.cpp
-        ${CMAKE_SOURCE_DIR}/src/windows/trayapp.cpp help/help.qrc ${CMAKE_SOURCE_DIR}/packaging/windows/icons.qrc)
+        trayapp.cpp autostart.cpp help/help.qrc ${CMAKE_SOURCE_DIR}/packaging/windows/icons.qrc)
     target_include_directories(snowfallui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/src/windows)
     target_link_libraries(snowfallui PUBLIC snowfallcore snowfallwin Qt6::Widgets Qt6::Network)
     snowfall_add_translations(snowfallui)
@@ -33,9 +33,11 @@ if(WIN32)
     return()
 endif()
 
-add_library(snowfallui OBJECT effectcontrol.cpp userinstall.cpp settingsfile.cpp language.cpp updater.cpp settingswindow.cpp help/help.qrc)
+# Linux: the KWin effect over D-Bus on Plasma; elsewhere `snowfall daemon` draws the snow itself (src/linux).
+add_library(snowfallui OBJECT effectcontrol.cpp userinstall.cpp settingsfile.cpp language.cpp updater.cpp settingswindow.cpp
+    controlchannel.cpp trayapp.cpp autostart.cpp enginechoice.cpp help/help.qrc ${CMAKE_SOURCE_DIR}/packaging/windows/icons.qrc)
 target_include_directories(snowfallui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(snowfallui PUBLIC snowfallcore Qt6::Widgets Qt6::DBus Qt6::Network KF6::ConfigCore)
+target_link_libraries(snowfallui PUBLIC snowfallcore snowfalllinux Qt6::Widgets Qt6::DBus Qt6::Network KF6::ConfigCore)
 snowfall_add_translations(snowfallui)
 
 add_executable(snowfall-app main.cpp)

@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# Overlay engine on X11: Xvfb + xfwm4 (with its compositor). Runs inside the dev container on a private D-Bus
+# (tests/overlay/run.sh starts it under dbus-run-session).
+# Usage: tests/overlay/x11.sh <build-dir> <work-dir>
+TEST_NAME="x11 (Xvfb + xfwm4)"
+source "$(dirname "$0")/common.sh"
+export DISPLAY=:${SNOWFALL_TEST_DISPLAY:-99} XDG_CURRENT_DESKTOP=XFCE GDK_BACKEND=x11
+unset WAYLAND_DISPLAY
+
+Xvfb "$DISPLAY" -screen 0 1280x800x24 +extension Composite -nolisten tcp >"$WORK/xvfb.log" 2>&1 &
+XVFB=$!
+trap 'kill $XVFB 2>/dev/null' EXIT
+wait_for 10 xdpyinfo || { fail "Xvfb did not start"; finish; }
+
+run() {
+  xfwm4 --compositor=on --sm-client-disable >"$WORK/xfwm4.log" 2>&1 &
+  wait_for 10 sh -c 'xprop -root _NET_SUPPORTING_WM_CHECK | grep -q window' || fail "xfwm4 did not start"
+  python3 "$OVERLAY_HERE/clickwindow.py" target 520 360 "$WORK/clicks.log" >"$WORK/window.log" 2>&1 &
+  wait_for 10 xdotool search --name '^target$' || fail "test window did not appear"
+  WIN=$(xdotool search --name '^target$' | head -1)
+  xdotool windowmove "$WIN" 640 240
+
+  [[ $(status_field engine) == overlay ]] && ok "engine chosen: overlay" || fail "engine is not overlay: $("$SF" status --json)"
+  "$SF" on 2>"$WORK/on.log" || { fail "snowfall on: $(cat "$WORK/on.log")"; return; }
+  ok "snowfall on started the daemon"
+  [[ $(status_field surface) == x11 ]] && ok "surface: x11" || fail "surface is not x11: $("$SF" status --json)"
+  SOURCE=$(status_field windowSource)
+  note "window source: $SOURCE"
+  if xwininfo -root -tree | grep -q '"snowfall-overlay"'; then ok "overlay window has WM_CLASS snowfall-overlay"; else fail "no snowfall-overlay window"; fi
+  OV=$(xwininfo -root -tree | grep '"snowfall-overlay"' | head -1 | awk '{print $1}')
+  [[ -n $OV ]] && xprop -id "$OV" _SNOWFALL_OVERLAY | grep -q '= 1' && ok "_SNOWFALL_OVERLAY set" || fail "_SNOWFALL_OVERLAY missing"
+  [[ -n $OV ]] && xwininfo -id "$OV" | grep -q 'Override Redirect State: yes' && ok "override-redirect" || fail "not override-redirect"
+
+  sleep 20
+  stats > "$WORK/stats-1.json"
+  G=$(field 'd["groundVolume"]')
+  check "${G:-0} > 0" && ok "ground snow grows (volume $G)" || fail "no ground snow: $(cat "$WORK/stats-1.json")"
+  FPS=$(field 'd["fps"]')
+  check "${FPS:-0} > 20" && ok "frames: ${FPS} fps" || fail "too few frames: ${FPS} fps"
+  import -window root "$WORK/x11-snow.png" 2>/dev/null
+  N=$(bright "$WORK/x11-snow.png" 0 0 620 700)
+  check "${N:-0} > 40" && ok "flakes visible on screen ($N bright px left of the window)" || fail "no flakes in the screenshot ($N)"
+
+  if [[ $SOURCE != none ]]; then
+    V=$(field 'sum(w["volume"] for w in d["windows"] if w["caption"]=="target")')
+    check "${V:-0} > 0" && ok "drift on the window (volume $V)" || fail "no drift on the window: $(stats)"
+    for i in $(seq 24); do xdotool windowmove "$WIN" $((640 + (i % 2) * 110)) 240; sleep 0.03; done
+    sleep 1.5
+    V2=$(field 'sum(w["volume"] for w in d["windows"] if w["caption"]=="target")')
+    check "${V2:-0} < ${V:-0} * 0.5" && ok "shaking removed snow ($V -> $V2)" || fail "shake left too much snow ($V -> $V2)"
+  else
+    note "window source \"none\": window drift and shake checks skipped"
+  fi
+
+  # A click on the window goes through the snow overlay above it.
+  eval "$(xdotool getwindowgeometry --shell "$WIN")"
+  xdotool mousemove $((X + 200)) $((Y + 150)) click 1
+  sleep 0.7
+  grep -q click "$WORK/clicks.log" 2>/dev/null && ok "clicks pass through the overlay" || fail "the click did not reach the window"
+
+  "$SF" shake && "$SF" clear && ok "shake / clear answered" || fail "shake/clear failed"
+  "$SF" off 2>/dev/null; sleep 0.8
+  "$SF" status >/dev/null; [[ $? == 1 ]] && ok "off: status says off" || fail "status after off"
+  xwininfo -root -tree | grep -q '"snowfall-overlay"' && fail "overlay window still there after off" || ok "overlay gone after off"
+  "$SF" on 2>/dev/null && "$SF" quit 2>/dev/null; sleep 1
+  pgrep -f "$SF daemon" >/dev/null && fail "daemon still running after quit" || ok "quit stops the daemon"
+}
+run
+finish
