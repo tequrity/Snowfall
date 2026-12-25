@@ -418,12 +418,23 @@ bool dueForDailyCheck()
 
 namespace
 {
+int transferTimeoutMs()
+{
+#ifdef SNOWFALL_UPDATE_E2E
+    // End-to-end test builds only: the "server never answers" case should not wait a minute.
+    if (const int ms = qEnvironmentVariableIntValue("SNOWFALL_TEST_UPDATE_TIMEOUT_MS"); ms > 0) {
+        return ms;
+    }
+#endif
+    return 60000;
+}
+
 QNetworkRequest request(const QUrl &url)
 {
     QNetworkRequest r(url);
     r.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("Snowfall/%1").arg(QStringLiteral(SNOWFALL_VERSION)));
     r.setRawHeader("Accept", "application/vnd.github+json");
-    r.setTransferTimeout(60000);
+    r.setTransferTimeout(transferTimeoutMs());
     return r;
 }
 

@@ -9,6 +9,13 @@ namespace Update
 
 QList<QByteArray> trustedReleaseKeys()
 {
+#ifdef SNOWFALL_UPDATE_E2E
+    // Updater end-to-end test builds only (CMake SNOWFALL_UPDATE_E2E, never set for packages): tests/update-e2e
+    // signs its fake releases with a throwaway key made for each run.
+    if (const QByteArray key = qgetenv("SNOWFALL_TEST_RELEASE_KEY"); !key.isEmpty()) {
+        return {key};
+    }
+#endif
     return {
         QByteArrayLiteral("cVSz69z3lRq+v3w490fJaMl9Al1dq/r9Jxmz61w0ZsA="), // release key 1 (since 1.5.0)
     };

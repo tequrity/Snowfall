@@ -309,6 +309,19 @@ private Q_SLOTS:
             QCOMPARE(QByteArray::fromBase64(k).size(), 32);
         }
     }
+#ifndef SNOWFALL_UPDATE_E2E
+    // Only the end-to-end test build (CMake SNOWFALL_UPDATE_E2E) reads a key from the environment.
+    void aKeyFromTheEnvironmentIsIgnored()
+    {
+        const QList<QByteArray> builtIn = Update::trustedReleaseKeys();
+        const TestKey key;
+        qputenv("SNOWFALL_TEST_RELEASE_KEY", key.pubBase64());
+        const QList<QByteArray> keys = Update::trustedReleaseKeys();
+        qunsetenv("SNOWFALL_TEST_RELEASE_KEY");
+        QCOMPARE(keys, builtIn);
+        QVERIFY(!Updater::Options::forThisProgram().trustedKeys.contains(key.pubBase64()));
+    }
+#endif
     void anOpensslSignatureVerifiesAndAFlippedByteDoesNot()
     {
         const QString openssl = QStandardPaths::findExecutable(QStringLiteral("openssl"));
