@@ -5,36 +5,36 @@ How every Snowfall package is built, tested and released. Commands for the maint
 
 ## Package matrix
 
-| Name (`build distro <name>`) | File | Built in | KWin effect | KWin pin |
-|---|---|---|---|---|
-| `debian13` | `snowfall_<v>_amd64.deb` | `debian:13` | ✓ KWin 6.3.6 | `Breaks: kwin-wayland (<< 4:6.3.6), (>= 4:6.3.7~)` |
-| `ubuntu26.04` | `snowfall_<v>_ubuntu26.04_amd64.deb` | `ubuntu:26.04` | — (KWin 6.6.7) | — |
-| `ubuntu26.10` | `snowfall_<v>_ubuntu26.10_amd64.deb` | `ubuntu:26.10` | — (KWin 6.7.5) | — |
-| `fedora45` | `snowfall-<v>-1.fc45.x86_64.rpm` | `fedora:45` | — (KWin 6.8.4) | — |
-| `fedora44` | `snowfall-<v>-1.fc44.x86_64.rpm` | `fedora:44` | — | — |
-| `tumbleweed` | `snowfall-<v>-1.tw.x86_64.rpm` | `opensuse/tumbleweed` | — (KWin 6.8.4) | never (rolling) |
-| `arch` | `snowfall-<v>-1-x86_64.pkg.tar.zst` | `archlinux:base-devel` | — (KWin 6.8.4) | never (rolling) |
-| `appimage` | `Snowfall-<v>-x86_64.AppImage` | `ubuntu:24.04` + Qt 6.10.3 | the Debian 13 build | — |
-| Windows | `Snowfall-<v>-windows-setup.exe`, `-windows-portable.zip` | `windows-latest` / the VM | — | — |
+| Name (`build distro <name>`) | File | Built in | KWin effect |
+|---|---|---|---|
+| `debian13` | `snowfall_<v>_amd64.deb` | `debian:13` | ✓ KWin 6.3.6 (`Enhances: kwin-wayland`) |
+| `ubuntu26.04` | `snowfall_<v>_ubuntu26.04_amd64.deb` | `ubuntu:26.04` | — (KWin 6.6.7) |
+| `ubuntu26.10` | `snowfall_<v>_ubuntu26.10_amd64.deb` | `ubuntu:26.10` | — (KWin 6.7.5) |
+| `fedora45` | `snowfall-<v>-1.fc45.x86_64.rpm` | `fedora:45` | — (KWin 6.8.4) |
+| `fedora44` | `snowfall-<v>-1.fc44.x86_64.rpm` | `fedora:44` | — |
+| `tumbleweed` | `snowfall-<v>-1.tw.x86_64.rpm` | `opensuse/tumbleweed` | — (KWin 6.8.4) |
+| `arch` | `snowfall-<v>-1-x86_64.pkg.tar.zst` | `archlinux:base-devel` | — (KWin 6.8.4) |
+| `appimage` | `Snowfall-<v>-x86_64.AppImage` (33 MB) | `ubuntu:24.04` + Qt 6.10.3 | the Debian 13 build |
+| Windows | `Snowfall-<v>-windows-setup.exe`, `-windows-portable.zip` | `windows-latest` / the VM | — |
 
 KWin versions as of 2026-12-25. The table in `snowfall.sh` (`DISTROS`) is the source of truth.
 
 **Why the effect is off on most distros.** The effect (`src/effect/`) uses the KWin 6.3 effect API
 (`paintScreen(…, Output*)`, `opengl/openglcontext.h`, `wayland/blur.h`); KWin 6.6+ changed those, so it does not
 compile there. Those packages carry the app with its overlay engine only. When the effect is ported, flip the last
-field of the distro's `DISTROS` line to `ON`; the pin is added automatically on fixed releases. Note: the Ubuntu
-builder lacks `libdrm-dev` (KWin's CMake config wants it) — add it to `packaging/ci/debian.Dockerfile` then.
+field of the distro's `DISTROS` line to `ON`. Note: the Ubuntu builder lacks `libdrm-dev` and the Fedora one needed
+`libepoxy-devel`/`libdrm-devel` (KWin's CMake config wants them) — add them to the Dockerfile then.
 
-**Why the pin is `Breaks`/`Conflicts`, not `Depends`/`Requires`.** The effect loads only into the exact KWin it
-was built against (its plugin IID carries `KWIN_PLUGIN_VERSION_STRING`). A hard dependency would pull KWin
-(and half of Plasma) onto GNOME or Xfce, where the overlay engine is used anyway. `Breaks` keeps apt from
-upgrading KWin past the effect on Plasma, and does nothing elsewhere. RPM: `Conflicts: kwin-libs < X, >= X+1`
-(`kwin-libs` is present wherever KWin is). The effect's own libraries are left out of the dependency scan
-(`dpkg-shlibdeps` gets every ELF except `plugins/kwin/*`; the spec sets `__requires_exclude_from`).
-Rolling distros get no pin: it would block every system update; after a KWin update the app falls back to the
-overlay engine until the package is rebuilt. Fedora ships Plasma updates within a release, so there the pin (once
-the effect builds) will hold KWin back until a new Snowfall build is published — rebuilding through openSUSE Build
-Service would avoid that (roadmap).
+**No KWin dependency, no pin.** The effect loads only into the exact KWin it was built against (its plugin IID
+carries `KWIN_PLUGIN_VERSION_STRING`). A dependency would pull KWin (and half of Plasma) onto GNOME or Xfce, and a
+version pin (`Breaks`/`Conflicts`) would hold back KWin updates on Plasma. Neither is needed: when KWin is absent or
+does not match, the app uses its overlay engine. So the packages only say `Enhances: kwin-wayland` (deb) /
+`Enhances: kwin-libs` (rpm) / optdepends (Arch). The effect's own libraries are left out of the dependency scan
+(`dpkg-shlibdeps` gets every ELF except `plugins/kwin/*`; the spec sets `__requires_exclude_from`). Plasma-only
+pieces (panel widget: plasma-workspace, Kirigami, plasma5support) are `Suggests`. Qt's Wayland platform plugin is
+`Recommends` (loaded at run time, so the scanners do not see it). LayerShellQt, xcb, xcb-randr and wayland-client
+are linked where the builder has them, so they come in as normal library dependencies. Autostart is per user
+(`~/.config/autostart`, written by the app); the packages install nothing system-wide for it (the test checks).
 
 ## How a distro package is built
 
@@ -71,7 +71,8 @@ Fedora, Arch, Mint 22; not on Debian 12 / Ubuntu 22.04). All inputs are pinned w
   type2 runtime 20251108.
 
 `build_appimage_universal` builds the app with `SNOWFALL_BUILD_EFFECT=OFF`, runs the unit tests, lets linuxdeploy
-bundle Qt (xcb, wayland, offscreen platforms; Wayland shell integrations incl. layer-shell; svg; TLS), then copies
+bundle Qt (xcb, wayland, offscreen platforms; Wayland shell integrations incl. layer-shell, wayland-egl, decorations;
+svg; TLS; `libcom_err` and `libgpg-error` for the bundled Kerberos and libgcrypt, missing on minimal systems), then copies
 the KWin effect **untouched** from the Debian 13 `.deb` (it must link the system KWin and Qt when KWin loads it;
 `install-user` installs it, and it only loads where KWin is 6.3.6). Elsewhere the overlay engine draws the snow.
 Kept outside the image (as on every AppImage): glibc, libGL/EGL, fontconfig/freetype, X11/xcb core, libdbus.
@@ -83,7 +84,8 @@ Ubuntu 24.04 itself has Qt 6.4 and no KF6, so it gets no native package — the 
 `./snowfall.sh test packages [name…]` (`tests/package/`):
 
 - `clean-install.sh`: in a clean `<distro>` container, with apt/dnf/zypper/pacman: install (dependencies must
-  resolve from the distro's repositories) → files in place (effect in the system Qt plugin dir when present) →
+  resolve from the distro's repositories) → files in place (effect in the system Qt plugin dir when present,
+  `share/snowfall/kwin-windows.js`, the GNOME Shell extension, no `/etc/xdg/autostart` entry) →
   `snowfall --version`, `help`, `status --json` (exit 1 or 2 without a desktop) → install over itself → remove →
   no file of the package and nothing named `*snowfall*` left in `/usr`. On Debian 13 it first installs the latest
   published release and upgrades from it, when that is an older version.
@@ -95,8 +97,10 @@ Ubuntu 24.04 itself has Qt 6.4 and no KF6, so it gets no native package — the 
 
 All actions pinned by commit SHA (tag in a comment). No secrets are used.
 
-- `ci.yml` (push, pull request): Debian 13 build + unit tests + clean-install test of the `.deb`; Windows
-  (`windows.yml`).
+- `ci.yml` (push, pull request): Debian 13 build + unit tests + clean-install test of the `.deb`; the overlay
+  engine (`./snowfall.sh test --overlay`) and window-source (`tests/sources/container.sh all`) suites in the dev
+  container (headless Xvfb/xfwm4, Sway, KWin, GNOME Shell; one retry per overlay suite, the X11 overlay suite is
+  non-blocking while it is flaky on runners); Windows (`windows.yml`).
 - `windows.yml` (reusable): `./snowfall.sh fetch-windows-tools` (the same pinned Qt/Inno Setup list as the VM
   build, sha256-checked) → `provision.ps1 -Tools -Downloads` → `build.ps1 -Src -Root -Tools` (MSVC from the runner's
   Visual Studio, CMake, Ninja, ctest, windeployqt, Inno Setup, zip). A commented-out SignPath step is in place

@@ -71,9 +71,8 @@ All inside the home folder, all listed in the manifest:
 | `build all` | `linux` + `distros` (its AppImage replaces the host one) + `windows` | all of the above |
 
 The KWin effect is in the Debian 13 `.deb` (and the AppImage) only; the other packages use the overlay engine (the
-effect does not compile against KWin 6.6+ yet). The Debian 13 `.deb` declares `Breaks:` on any `kwin-wayland`
-other than the upstream patch version it was built with (`/usr/include/kwin/config-kwin.h`), so apt keeps them
-matching; KWin is not required. The AppImage runtime and every tool of the universal AppImage are downloaded from
+effect does not compile against KWin 6.6+ yet). No package depends on KWin or pins its version: where KWin is
+missing or does not match the effect, the app uses its overlay engine. The AppImage runtime and every tool of the universal AppImage are downloaded from
 pinned releases and checked by SHA-256.
 
 ```bash

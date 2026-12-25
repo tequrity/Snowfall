@@ -307,22 +307,35 @@ build_appimage_universal() {
 # when it matches the system KWin.
 HERE=$(dirname "$(readlink -f "$0")")
 export APPDIR="${APPDIR:-$HERE}"
-for hook in "$HERE"/apprun-hooks/*.sh; do [ -f "$hook" ] && . "$hook"; done
+# No apprun-hooks: linuxdeploy-plugin-qt's only hook sets QT_QPA_PLATFORMTHEME=gtk2 (not bundled), which would also
+# leak into every program Snowfall starts.
 export XDG_DATA_DIRS="$HERE/usr/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
 exec "$HERE/usr/bin/snowfall" "$@"
 APPRUN
   chmod 755 "$BUILD/AppRun"
-  # Qt plugins: platforms (xcb, wayland, offscreen), Wayland shell integrations (layer-shell from LayerShellQt),
-  # image formats (svg icons), TLS (update checks).
+  # KConfig and LayerShellQt live in /opt/qt/lib/x86_64-linux-gnu (KDE's multiarch libdir).
+  export LD_LIBRARY_PATH=/opt/qt/lib/x86_64-linux-gnu:/opt/qt/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
+  # Wayland plugins linuxdeploy-plugin-qt does not pick by itself: LayerShellQt's shell integration (the overlay's
+  # layer-shell surfaces), EGL on Wayland (the overlay draws with OpenGL), window decorations (the settings window
+  # on GNOME). Put in place first, so linuxdeploy bundles their dependencies too.
+  local kind f
+  for kind in wayland-shell-integration wayland-graphics-integration-client wayland-decoration-client; do
+    [[ -d /opt/qt/plugins/$kind ]] || continue
+    mkdir -p "$app/usr/plugins/$kind"
+    for f in /opt/qt/plugins/$kind/*.so; do
+      case $kind/$(basename "$f") in */*-server.so) continue ;; esac # compositor-side buffer integrations
+      cp "$f" "$app/usr/plugins/$kind/"
+    done
+  done
+  # Qt plugins: platforms (xcb, wayland, offscreen), Wayland shell integrations, image formats (svg icons), TLS
+  # (update checks).
   EXTRA_PLATFORM_PLUGINS="libqwayland.so;libqoffscreen.so" EXTRA_QT_MODULES="waylandclient;svg" \
   NO_STRIP=1 "$tools/linuxdeploy-x86_64.AppImage" --appdir "$app" --executable "$app/usr/bin/snowfall" \
     --desktop-file "$app/usr/share/applications/org.tequrity.snowfall.desktop" \
     --icon-file "$app/usr/share/icons/hicolor/scalable/apps/org.tequrity.snowfall.svg" \
-    --custom-apprun "$BUILD/AppRun" --plugin qt
-  if [[ -d /opt/qt/plugins/wayland-shell-integration ]]; then
-    mkdir -p "$app/usr/plugins/wayland-shell-integration"
-    cp -n /opt/qt/plugins/wayland-shell-integration/*.so "$app/usr/plugins/wayland-shell-integration/"
-  fi
+    --custom-apprun "$BUILD/AppRun" --plugin qt \
+    --library /usr/lib/x86_64-linux-gnu/libcom_err.so.2 --library /usr/lib/x86_64-linux-gnu/libgpg-error.so.0
+  # (on linuxdeploy's exclude list, but the bundled Kerberos and libgcrypt need them and minimal systems lack them)
   # The effect, untouched by linuxdeploy (it links the system KWin and Qt when KWin loads it).
   rm -rf "$BUILD/deb-x"; dpkg-deb -x "$deb" "$BUILD/deb-x"
   mkdir -p "$app/usr/lib/qt6/plugins/kwin"
