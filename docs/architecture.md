@@ -14,7 +14,8 @@ src/core/     pure logic, no KWin / OpenGL / Win32 — unit tested
   shake       window position → smoothed velocity/acceleration → fraction of the drift that comes off
   simulation  flakes (3 depth layers + loose snow), screens, windows in stacking order, visibility of top edges,
               landing, ground drifts, spills (loose snow lands with its real volume; the Accumulation
-              multiplier applies to fresh flakes only)
+              multiplier applies to fresh flakes only); SnowBudget books every source and sink of snow so the
+              physics tests can prove it is conserved (docs/dev/testing.md)
 src/effect/   loader.cpp → snowfall.so (what KWin loads; opens the newest libsnowfall-effect-<ver>.so on every load)
               impl.cpp + the rest → libsnowfall-effect-<ver>.so (the effect itself, -Bsymbolic, hidden visibility)
   snowfalleffect  feeds Simulation from KWin (outputs, stackingOrder, active window, fullscreen, the bottom
@@ -57,8 +58,10 @@ translations/ snowfall_uk.ts (Qt Linguist); `./snowfall.sh translations` refresh
 plasmoid/     Linux panel button (QML), runs `snowfall toggle|status --json|shake|clear`; language from `status --json`
 packaging/windows/  Inno Setup script, icons, version resource, build.ps1 / provision.ps1 (run in the Windows VM)
 scripts/winvm.sh    host side of the Windows VM: start/stop, ssh, copy files, run a job as a scheduled task, screenshots
-tests/        Qt Test units; tests/nested — nested KWin runner, smoke test, screenshots; tests/package — clean .deb install;
-              tests/windows — installer, desktop and CLI checks in the Windows VM
+tests/        Qt Test units; tests/physics — invariants over seeded random desktops and the soak run; tests/perf — the
+              overlay performance gate; tests/nested — nested KWin runner, smoke test, screenshots; tests/package —
+              clean .deb install; tests/windows — installer, desktop and CLI checks in the Windows VM
+              (all described in docs/dev/testing.md)
 ```
 
 ## Windows: what differs from KWin
