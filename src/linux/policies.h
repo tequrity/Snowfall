@@ -15,5 +15,8 @@ std::unique_ptr<SurfacePolicy> makeLayerShellPolicy();
 bool waylandHasLayerShell(bool *known);
 /// Whether this build can make layer-shell surfaces at all.
 bool layerShellBuilt();
+/// Whether a client can connect to $WAYLAND_DISPLAY / $DISPLAY right now (true if the build cannot check).
+bool waylandReachable();
+bool x11Reachable();
 
 } // namespace Snowfall::Linux

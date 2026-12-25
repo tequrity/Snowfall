@@ -810,6 +810,14 @@ the snow over the windows. `snowfall on` starts it by itself.
         <translation>Ця збірка Снігопаду не вміє малювати у Wayland без KWin (немає LayerShellQt).</translation>
     </message>
     <message>
+        <source>No graphical session: neither WAYLAND_DISPLAY nor DISPLAY is set.</source>
+        <translation>Немає графічного сеансу: не задано ні WAYLAND_DISPLAY, ні DISPLAY.</translation>
+    </message>
+    <message>
+        <source>Cannot connect to the display (%1): the compositor is not running or still starting.</source>
+        <translation>Не вдається під’єднатися до дисплея (%1): композитор не запущений або ще стартує.</translation>
+    </message>
+    <message>
         <source>The snow window type “%1” needs X11 or XWayland.</source>
         <translation>Тип вікна снігу «%1» потребує X11 або XWayland.</translation>
     </message>

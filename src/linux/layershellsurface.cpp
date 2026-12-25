@@ -99,4 +99,16 @@ bool waylandHasLayerShell(bool *known)
 #endif
 }
 
+bool waylandReachable()
+{
+#ifdef SNOWFALL_HAVE_WAYLAND_CLIENT
+    wl_display *display = wl_display_connect(nullptr);
+    if (!display) {
+        return false;
+    }
+    wl_display_disconnect(display);
+#endif
+    return true; // without wayland-client Qt has to find out
+}
+
 } // namespace Snowfall::Linux

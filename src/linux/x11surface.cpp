@@ -128,4 +128,16 @@ std::unique_ptr<SurfacePolicy> makeX11Policy()
     return std::make_unique<X11Policy>();
 }
 
+bool x11Reachable()
+{
+#ifdef SNOWFALL_HAVE_XCB
+    xcb_connection_t *c = xcb_connect(nullptr, nullptr);
+    const bool ok = !xcb_connection_has_error(c);
+    xcb_disconnect(c);
+    return ok;
+#else
+    return true; // without xcb Qt has to find out
+#endif
+}
+
 } // namespace Snowfall::Linux

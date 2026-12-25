@@ -31,7 +31,7 @@ set +e
 rc=0
 for t in '"${TESTS[*]}"'; do
   echo "==> overlay e2e: $t"
-  timeout 150 dbus-run-session -- tests/overlay/$t.sh build-ct build-ct/overlay-e2e/$t || rc=1
+  timeout 300 dbus-run-session -- tests/overlay/$t.sh build-ct build-ct/overlay-e2e/$t || rc=1
   pkill -u "$(id -u)" -f "[b]uild-ct/bin/snowfall daemon" 2>/dev/null || true
 done
 exit $rc

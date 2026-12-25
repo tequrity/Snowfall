@@ -87,6 +87,29 @@ std::unique_ptr<SurfacePolicy> createSurfacePolicy(QString *error)
     return nullptr;
 }
 
+QString overlayDisplayProblem()
+{
+    const QString wayland = qEnvironmentVariable("WAYLAND_DISPLAY");
+    const QString x = qEnvironmentVariable("DISPLAY");
+    if (!wayland.isEmpty() && waylandReachable()) {
+        return {};
+    }
+    if (!x.isEmpty() && x11Reachable()) {
+        return {};
+    }
+    if (wayland.isEmpty() && x.isEmpty()) {
+        return I18n::tr("No graphical session: neither WAYLAND_DISPLAY nor DISPLAY is set.");
+    }
+    QStringList tried;
+    if (!wayland.isEmpty()) {
+        tried << QStringLiteral("WAYLAND_DISPLAY=") + wayland;
+    }
+    if (!x.isEmpty()) {
+        tried << QStringLiteral("DISPLAY=") + x;
+    }
+    return I18n::tr("Cannot connect to the display (%1): the compositor is not running or still starting.").arg(tried.join(QLatin1String(", ")));
+}
+
 QString chooseOverlayPlatform(QStringList *log)
 {
     auto note = [log](const QString &line) {

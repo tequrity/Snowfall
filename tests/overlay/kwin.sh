@@ -56,6 +56,13 @@ if [[ $COMPOSITING == gl* ]] && python3 "$OVERLAY_HERE/../nested/screenshot.py" 
 else
   note "KWin composites with '${COMPOSITING:-?}' here (no GPU in the container): no screenshot, the drawing itself is checked by sway.sh"
 fi
+# Our KWin script unloaded behind the daemon's back (it dies the same way inside a restarting KWin): loaded again.
+qdbus6 org.kde.KWin /Scripting org.kde.kwin.Scripting.unloadScript snowfall-windows >/dev/null 2>&1
+script_loaded() { [[ $(qdbus6 org.kde.KWin /Scripting org.kde.kwin.Scripting.isScriptLoaded snowfall-windows 2>/dev/null) == true ]]; }
+wait_for 10 script_loaded && ok "script unloaded behind our back: loaded again" || fail "the KWin script stays unloaded"
+"$SF" clear
+drift_on() { check "$(field 'sum(w["volume"] for w in d["windows"] if w["caption"]=="'"$1"'")' || echo 0) > 0"; }
+wait_for 25 drift_on target && ok "script reloaded: snow settles on the window again" || fail "no drift after the reload: $(stats)"
 "$SF" quit 2>/dev/null; sleep 1
 stop_kwin
 
@@ -73,4 +80,36 @@ else
   [[ $(status_field engine) == overlay ]] && ok "effect not loadable: engine overlay" || fail "engine with an unloadable effect: $("$SF" status --json)"
 fi
 stop_kwin
+
+# Plasma's own restart path: kwin_wayland_wrapper keeps the Wayland socket and starts a new KWin when it dies, and
+# Qt clients reconnect (Plasma sets QT_WAYLAND_RECONNECT=1). The daemon survives; its window source must load the
+# script into the new KWin and the overlay must come back on its outputs.
+unset QT_PLUGIN_PATH
+printf '[Compositing]\nBackend=OpenGL\n' > "$XDG_CONFIG_HOME/kwinrc"
+mkdir -p "$RUNTIME/bin" && cp "$KWIN_BIN" "$RUNTIME/bin/kwin_wayland" # the wrapper runs kwin_wayland from PATH
+PATH="$RUNTIME/bin:$PATH" kwin_wayland_wrapper --virtual --width 1280 --height 800 --no-lockscreen --no-global-shortcuts \
+  >"$WORK/kwin-wrapper.log" 2>&1 &
+WRAPPER=$!
+trap 'kill $WRAPPER 2>/dev/null' EXIT
+wait_for 20 test -S "$XDG_RUNTIME_DIR/wayland-0" && wait_for 20 qdbus6 org.kde.KWin /KWin || { fail "kwin_wayland_wrapper did not start"; finish; }
+export WAYLAND_DISPLAY=wayland-0 QT_WAYLAND_RECONNECT=1
+SNOWFALL_ENGINE=overlay "$SF" on 2>>"$WORK/on.log" || { fail "snowfall on (wrapper): $(cat "$WORK/on.log")"; finish; }
+[[ $(source_name) == kwin ]] && ok "wrapper: window source kwin" || fail "wrapper: window source $(status_field windowSource)"
+PID=$(pgrep -f "$SF daemon")
+pkill -9 -x kwin_wayland
+kwin_back() { qdbus6 org.kde.KWin /KWin >/dev/null 2>&1 && pgrep -x kwin_wayland >/dev/null; }
+sleep 1
+wait_for 20 kwin_back && ok "wrapper: KWin restarted after a crash" || { fail "wrapper did not restart KWin: $(tail -5 "$WORK/kwin-wrapper.log")"; finish; }
+sleep 2
+[[ $(pgrep -f "$SF daemon") == "$PID" ]] && ok "KWin restarted: the daemon reconnected and kept running" || fail "the daemon did not survive the KWin restart: $(tail -5 "$WORK/kwin-wrapper.log")"
+python3 "$OVERLAY_HERE/../nested/testwindow.py" after 560 360 >"$WORK/window-after.log" 2>&1 &
+wait_for 30 drift_on after && ok "KWin restarted: a new window collects snow (script loaded into the new KWin)" || fail "KWin restarted: no drift on the new window: $(stats)"
+[[ $(field 'd["knowsWindows"]') == True ]] && ok "KWin restarted: windows known" || fail "KWin restarted: windows unknown: $(stats)"
+id=$(qdbus6 org.kde.KWin /Scripting org.kde.kwin.Scripting.loadScript "$OVERLAY_HERE/kwin-windows.js" "sfwin$RANDOM")
+qdbus6 org.kde.KWin "/Scripting/Script$id" org.kde.kwin.Script.run >/dev/null 2>&1
+sleep 1
+grep SFWIN "$WORK/kwin-wrapper.log" | grep -q 'x=0 y=0 w=1280 h=800 .*input=false' \
+  && ok "KWin restarted: the overlay surface is back on the output" || fail "no overlay surface in the new KWin: $(grep SFWIN "$WORK/kwin-wrapper.log")"
+"$SF" quit 2>/dev/null; sleep 0.5
+kill $WRAPPER 2>/dev/null; wait $WRAPPER 2>/dev/null
 finish

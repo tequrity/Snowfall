@@ -51,6 +51,10 @@ Rect compositorGeometry(const QScreen *screen);
 /// The screen minus reserved panels, same coordinates (Wayland does not tell clients: then the whole screen).
 Rect compositorAvailable(const QScreen *screen);
 
+/// Must run before QGuiApplication exists: empty if a Wayland or X11 display can be reached, else why not (Qt would
+/// abort without one).
+QString overlayDisplayProblem();
+
 /// Must run before QGuiApplication exists: the Qt platform plugin for the overlay process. Returns the
 /// "-platform" value to pass to Qt (empty = leave Qt's own choice) and logs why.
 QString chooseOverlayPlatform(QStringList *log);
