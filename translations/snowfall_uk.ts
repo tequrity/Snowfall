@@ -661,7 +661,7 @@ After installing, log out and back in.</source>
     </message>
     <message>
         <source>GitHub did not answer in time. Check the internet connection and try again later.</source>
-        <translation>GitHub не відповів вчасно. Перевірте з'єднання з інтернетом і спробуйте пізніше.</translation>
+        <translation>GitHub не відповів вчасно. Перевірте з&apos;єднання з інтернетом і спробуйте пізніше.</translation>
     </message>
     <message>
         <source>Could not check for updates: unexpected answer from GitHub.</source>
