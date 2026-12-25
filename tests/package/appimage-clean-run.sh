@@ -29,11 +29,11 @@ declare -A prepare=(
   [archlinux:latest]='pacman -Sy --noconfirm --needed libglvnd fontconfig libx11 libxcb dbus openssl glib2 >/dev/null'
 )
 declare -A family=([ubuntu:24.04]=debian [debian:13]=debian [fedora:latest]=fedora [archlinux:latest]=arch)
-# Up to 1.4.0 the AppImage used the system Qt/KF6 of Plasma 6 (Debian 13), so the update from it is tested there,
-# with the libraries such a desktop has. 1.4.1 and later AppImages run everywhere.
+# Before 1.5.0 the AppImage used the system Qt/KF6 of Plasma 6 (Debian 13), so the update from it is tested there,
+# with the libraries such a desktop has. From 1.5.0 the AppImage carries its own Qt and runs everywhere.
 prev_image=debian:13
 prev_libs=""
-if [[ -n $prev_version ]] && ! version_lt 1.4.0 "$prev_version"; then
+if [[ -n $prev_version ]] && version_lt "$prev_version" 1.5.0; then
   prev_libs="libqt6widgets6 libqt6network6 libqt6dbus6 libkf6configcore6 qt6-wayland"
 else
   prev_image=all
