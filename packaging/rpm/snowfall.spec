@@ -49,11 +49,14 @@ BuildRequires:  cmake(KWin)
 %if %{with effect}
 Enhances:       kwin-libs
 %endif
-# The overlay engine on Wayland desktops uses Qt's Wayland platform plugin (loaded at run time, so not auto-detected).
+# The overlay engine on Wayland desktops needs Qt's Wayland plugins (loaded at run time, so not auto-detected): the
+# platform plugin and the wayland-egl buffer integration (OpenGL). Without them no snow is drawn on a Wayland desktop
+# without the KWin effect, which is every rpm desktop, so Requires: openSUSE images and many installs skip
+# Recommends (solver.onlyRequires), and tests/package found exactly that on Tumbleweed.
 %if 0%{?suse_version}
-Recommends:     qt6-wayland
+Requires:       qt6-wayland
 %else
-Recommends:     qt6-qtwayland
+Requires:       qt6-qtwayland
 %endif
 Suggests:       plasma-workspace
 

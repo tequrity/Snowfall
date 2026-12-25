@@ -333,11 +333,14 @@ APPRUN
   export LD_LIBRARY_PATH=/opt/qt/lib/x86_64-linux-gnu:/opt/qt/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
   # Wayland plugins linuxdeploy-plugin-qt does not pick by itself: LayerShellQt's shell integration (the overlay's
   # layer-shell surfaces), EGL on Wayland (the overlay draws with OpenGL), window decorations (the settings window
-  # on GNOME). Put in place first, so linuxdeploy bundles their dependencies too.
-  local kind f
+  # on GNOME). linuxdeploy-plugin-qt does not look into plugins it did not deploy itself: --deploy-deps-only makes
+  # linuxdeploy bundle their libraries (wayland-egl needs libQt6OpenGL and libwayland-egl; without them the overlay
+  # gets no OpenGL on Wayland and draws nothing — found by tests/package/render-smoke.sh).
+  local kind f deps=()
   for kind in wayland-shell-integration wayland-graphics-integration-client wayland-decoration-client; do
     [[ -d /opt/qt/plugins/$kind ]] || continue
     mkdir -p "$app/usr/plugins/$kind"
+    deps+=(--deploy-deps-only "$app/usr/plugins/$kind")
     for f in /opt/qt/plugins/$kind/*.so; do
       case $kind/$(basename "$f") in */*-server.so) continue ;; esac # compositor-side buffer integrations
       cp "$f" "$app/usr/plugins/$kind/"
@@ -349,7 +352,7 @@ APPRUN
   NO_STRIP=1 "$tools/linuxdeploy-x86_64.AppImage" --appdir "$app" --executable "$app/usr/bin/snowfall" \
     --desktop-file "$app/usr/share/applications/org.tequrity.snowfall.desktop" \
     --icon-file "$app/usr/share/icons/hicolor/scalable/apps/org.tequrity.snowfall.svg" \
-    --custom-apprun "$BUILD/AppRun" --plugin qt \
+    --custom-apprun "$BUILD/AppRun" --plugin qt "${deps[@]}" \
     --library /usr/lib/x86_64-linux-gnu/libcom_err.so.2 --library /usr/lib/x86_64-linux-gnu/libgpg-error.so.0
   # (on linuxdeploy's exclude list, but the bundled Kerberos and libgcrypt need them and minimal systems lack them)
   # The effect, untouched by linuxdeploy (it links the system KWin and Qt when KWin loads it).
@@ -450,6 +453,8 @@ build_windows() {
   if [[ $e2e == e2e ]]; then
     say "Перевірка у Windows: встановлення, сніг на вікні, струшування, команди, видалення, портативна"
     "$ROOT/tests/windows/e2e.sh" "$BUILD/windows-e2e" || { winvm_down "$started"; die "перевірка у Windows не пройшла"; }
+    say "Оновлення з опублікованого випуску у Windows: налаштування, автозапуск, відмова старішій версії, портативна"
+    "$ROOT/tests/windows/upgrade-release.sh" || { winvm_down "$started"; die "оновлення з опублікованого випуску у Windows не пройшло"; }
   fi
   winvm_down "$started"
   say "Готово: $OUT/Snowfall-$VERSION-windows-setup.exe, $OUT/Snowfall-$VERSION-windows-portable.zip"

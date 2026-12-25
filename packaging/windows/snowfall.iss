@@ -77,7 +77,7 @@ Name: "{userdesktop}\Snowfall"; Filename: "{app}\snowfall.exe"; Tasks: desktopic
 
 [Registry]
 ; The same value the tray menu item "Start with Windows" switches.
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "Snowfall"; ValueData: """{app}\snowfall.exe"" --background"; Tasks: autostart; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "Snowfall"; ValueData: """{app}\snowfall.exe"" --background"; Tasks: autostart; Check: KeepAutostartChoice; Flags: uninsdeletevalue
 
 [Run]
 Filename: "{app}\snowfall.exe"; Parameters: "--background"; Description: "{cm:RunNow}"; Flags: nowait postinstall
@@ -89,6 +89,11 @@ Filename: "{app}\snowfall.com"; Parameters: "quit"; Flags: runhidden waituntilte
 const
   UninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{6071CFEF-19EB-433C-A72B-078BCCF2187F}_is1';
   EnvKey = 'Environment';
+  RunKey = 'Software\Microsoft\Windows\CurrentVersion\Run';
+
+var
+  // Set in InitializeSetup: an update (a version is installed) and whether Snowfall starts with Windows now.
+  IsUpdate, AutostartWasOn, TasksPreset: Boolean;
 
 // Refuse to put an older version over a newer one (data of the newer one might not be readable by the older).
 function InitializeSetup(): Boolean;
@@ -97,6 +102,8 @@ var
   InstalledV, ThisV: Int64;
 begin
   Result := True;
+  IsUpdate := RegKeyExists(HKCU, UninstallKey);
+  AutostartWasOn := RegValueExists(HKCU, RunKey, 'Snowfall');
   if RegQueryStringValue(HKCU, UninstallKey, 'DisplayVersion', Installed)
      and StrToVersion(Installed, InstalledV) and StrToVersion('{#AppVersion}', ThisV)
      and (ComparePackedVersion(InstalledV, ThisV) > 0) then
@@ -104,6 +111,26 @@ begin
     SuppressibleMsgBox(FmtMessage(CustomMessage('NewerInstalled'), [Installed, '{#AppVersion}']), mbError, MB_OK, IDOK);
     Result := False;
   end;
+end;
+
+// "Start with Windows" is also switched in the tray menu (it adds or removes the Run value). An update keeps that
+// choice: the task box starts in the current state, and a silent update (the in-app updater) writes the Run value
+// only if it was there. Otherwise the remembered task of the first install would switch it back on every update.
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if (CurPageID = wpSelectTasks) and IsUpdate and not TasksPreset then
+  begin
+    TasksPreset := True; // once: going Back and Next again keeps what the person ticked
+    if AutostartWasOn then
+      WizardSelectTasks('autostart')
+    else
+      WizardSelectTasks('!autostart');
+  end;
+end;
+
+function KeepAutostartChoice(): Boolean;
+begin
+  Result := (not IsUpdate) or AutostartWasOn or not WizardSilent;
 end;
 
 // Stop the running Snowfall so its files can be replaced; it is started again at the end.

@@ -27,7 +27,7 @@ jobs:
           persist-credentials: false
       - name: Build (builder container) and unit tests
         run: ./snowfall.sh build distro ${{ matrix.distro }}
-      - name: Install, upgrade and remove in a clean system
+      - name: Clean system — upgrade, render smoke (X11, Sway), downgrade, remove
         run: ./snowfall.sh test packages ${{ matrix.distro }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -59,7 +59,7 @@ jobs:
           path: builds
       - name: Build (Qt, KConfig, LayerShellQt bundled)
         run: ./snowfall.sh build distro appimage
-      - name: Run in clean Ubuntu 24.04, Fedora, Arch, Debian 13
+      - name: Clean Ubuntu 24.04, Fedora, Arch, Debian 13 — update via install-user, render smoke
         run: ./snowfall.sh test packages appimage
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
