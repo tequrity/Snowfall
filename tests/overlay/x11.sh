@@ -64,6 +64,21 @@ run() {
   xwininfo -root -tree | grep -q '"snowfall-overlay"' && fail "overlay window still there after off" || ok "overlay gone after off"
   "$SF" on 2>/dev/null && "$SF" quit 2>/dev/null; sleep 1
   pgrep -f "$SF daemon" >/dev/null && fail "daemon still running after quit" || ok "quit stops the daemon"
+
+  # Without a compositor an ARGB window would be opaque (a black screen): the overlay must stay unmapped.
+  pkill -x xfwm4; sleep 1
+  openbox >"$WORK/openbox.log" 2>&1 &
+  sleep 2
+  "$SF" on 2>/dev/null
+  sleep 3
+  local mapped=0 w
+  pgrep -f "$SF daemon" >/dev/null || fail "daemon not running under openbox"
+  for w in $(xwininfo -root -tree | grep '"snowfall-overlay"' | awk '{print $1}'); do
+    xwininfo -id "$w" | grep -q 'IsViewable' && mapped=1
+  done
+  [[ $mapped == 0 ]] && ok "no compositor: the overlay stays hidden" || fail "overlay mapped without a compositor"
+  field 'd.get("problem","")' | grep -qi compositor && ok "no compositor: stats explain why" || fail "no problem reported: $(stats)"
+  "$SF" quit 2>/dev/null; sleep 0.5
 }
 run
 finish

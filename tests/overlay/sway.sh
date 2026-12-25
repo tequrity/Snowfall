@@ -46,6 +46,21 @@ if [[ $SOURCE != none ]]; then
   V=$(field 'sum(w["volume"] for w in d["windows"])')
   check "${V:-0} > 0" && ok "drift on the window (volume $V)" || note "no window drift (tiled window touching the top of the screen catches none)"
 fi
+# A second monitor at 200 % appears while snowing: a new surface on it, drawn at its own scale.
+swaymsg create_output >/dev/null 2>&1
+swaymsg output HEADLESS-2 resolution 1280x800 position 1280 0 scale 2 >/dev/null 2>&1
+sleep 8
+SCREENS=$(field 'len(d["ground"])')
+[[ $SCREENS == 2 ]] && ok "second output picked up (screens: $SCREENS)" || fail "screens after hot-plug: $SCREENS"
+G2B=$(field 'd["ground"][1]["groundY"] if len(d["ground"]) > 1 else -1')
+check "${G2B:-0} == 400" && ok "the 200 % output is 640x400 logical (ground at y=$G2B)" || fail "ground of the scaled output at $G2B"
+if grim -o HEADLESS-2 "$WORK/sway-hidpi.png" 2>/dev/null; then
+  SIZE=$(python3 -c "from PIL import Image; print('%dx%d' % Image.open('$WORK/sway-hidpi.png').size)")
+  N2=$(bright "$WORK/sway-hidpi.png" 0 0 1280 740)
+  check "${N2:-0} > 40" && ok "flakes on the 200 % output ($SIZE px, $N2 bright px)" || fail "no flakes on the scaled output ($N2)"
+else
+  fail "grim could not capture HEADLESS-2"
+fi
 "$SF" off 2>/dev/null; sleep 0.8
 "$SF" status >/dev/null; [[ $? == 1 ]] && ok "off: status says off" || fail "status after off"
 finish

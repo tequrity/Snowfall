@@ -34,7 +34,9 @@ usage() {
                                           windows — інсталятор .exe і портативний .zip (у віртуальній Windows),
                                           all — усе
   ./snowfall.sh dev                       вкладений KWin у вікні з ефектом із build/ + вікно налаштувань
-  ./snowfall.sh test [--nested|windows]   юніт-тести; --nested — ще й смоук-тест у вкладеному KWin;
+  ./snowfall.sh test [--nested|--overlay|windows]
+                                          юніт-тести; --nested — ще й смоук-тест у вкладеному KWin;
+                                          --overlay [x11|sway|kwin] — рушій-оверлей у контейнері (Docker);
                                           windows — збірка, тести й перевірка інсталятора у віртуальній Windows
   ./snowfall.sh screenshots               перезняти скріни для README і посібника (docs/guides/img, англійською)
   ./snowfall.sh translations              оновити translations/snowfall_uk.ts з коду й перевірити, що все перекладено
@@ -207,6 +209,12 @@ cmd_build() {
 
 cmd_test() {
   if [[ ${1:-} == windows ]]; then build_windows e2e; return; fi
+  if [[ ${1:-} == --overlay ]]; then
+    shift
+    say "Рушій-оверлей: наскрізні тести в контейнері (Xvfb + xfwm4, безголовий Sway, KWin --virtual)"
+    "$ROOT/tests/overlay/run.sh" "$@" || die "тести рушія-оверлею не пройшли"
+    return
+  fi
   compile
   say "Юніт-тести"
   (cd "$BUILD" && ctest --output-on-failure)
