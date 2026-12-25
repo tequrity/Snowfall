@@ -177,12 +177,20 @@ bool Simulation::spawnLoose(double gx, double gy, double volume, double vx, doub
     // Clumps are dense and drop fast; light powder is braked by the air and drifts down a bit slower.
     f.terminalVy = (f.breakIn > 0 ? 150 + 80 * u(m_rng) : 60 + 60 * u(m_rng)) * m_settings.fallSpeed;
     f.swayAmp *= 0.8f;
-    // home: the screen under the point, so it is removed at the right bottom
+    // home: the screen under the point, so it lands on the right ground and is removed at the right bottom (with
+    // monitors stacked vertically several screens share the x; the one that contains the point wins)
+    int byX = -1, byPoint = -1;
     for (int s = 0; s < static_cast<int>(m_screens.size()); ++s) {
-        if (m_screens[s].geometry.containsX(gx)) {
-            f.home = s;
-            break;
+        const Rect &g = m_screens[s].geometry;
+        if (g.containsX(gx)) {
+            byX = byX < 0 ? s : byX;
+            if (byPoint < 0 && gy >= g.y && gy < g.bottom()) {
+                byPoint = s;
+            }
         }
+    }
+    if (byPoint >= 0 || byX >= 0) {
+        f.home = byPoint >= 0 ? byPoint : byX;
     }
     m_flakes.push_back(f);
     ++m_looseCount;
@@ -376,6 +384,12 @@ bool Simulation::tryLand(Flake &f, double prevBottom)
             const ScreenInfo &sc = m_screens[s];
             const double left = groundLeftOf(sc);
             if (sc.hidden || f.x < left || f.x >= left + groundWidthOf(sc)) {
+                continue;
+            }
+            // A flake of a screen below this one (monitors stacked vertically) starts above its own screen, right
+            // over this ground: it falls on through to its own screen instead of starving it.
+            if (f.home >= 0 && f.home < static_cast<int>(m_screens.size()) && f.home != s
+                && sc.groundY <= m_screens[f.home].geometry.y + 0.5) {
                 continue;
             }
             const double local = f.x - left;
