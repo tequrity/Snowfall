@@ -53,7 +53,7 @@ export default class SnowfallExtension extends Extension {
         this._connect(display, 'restacked', () => this._schedule());
         this._connect(display, 'notify::focus-window', () => this._schedule());
         this._connect(global.workspace_manager, 'active-workspace-changed', () => this._schedule());
-        this._connect(global.workspace_manager, 'workareas-changed', () => this._schedule());
+        this._connect(display, 'workareas-changed', () => this._schedule());
         this._connect(Main.layoutManager, 'monitors-changed', () => this._schedule());
         for (const window of display.list_all_windows())
             this._watch(window);

@@ -1,0 +1,71 @@
+# Xvfb + an EWMH window manager (xfwm4, then openbox): two xterms, a GTK dock with a bottom strut; asserts frames
+# (client + _NET_FRAME_EXTENTS), stacking, focus, desktops, minimizing, the work area and event-driven updates.
+. tests/sources/lib.sh
+export XDG_RUNTIME_DIR=$(mktemp -d)
+run_wm() { # run_wm NAME DISPLAY wm-command...
+    name=$1 disp=$2; shift 2
+    Xvfb "$disp" -screen 0 1600x900x24 -nolisten tcp >"$XDG_RUNTIME_DIR/xvfb$disp.log" 2>&1 &
+    xvfb=$!
+    export DISPLAY=$disp
+    wait_for 10 xdpyinfo || { fail "$name: Xvfb did not start"; return; }
+    "$@" >"$XDG_RUNTIME_DIR/$name.log" 2>&1 &
+    wm=$!
+    wait_for 10 sh -c 'xprop -root _NET_SUPPORTING_WM_CHECK | grep -q "window id"' || { fail "$name: no EWMH WM"; kill $xvfb; return; }
+    xterm -T one -geometry 80x20+100+100 -e sleep 600 &
+    wait_for 10 xdotool search --name '^one$'
+    xterm -T two -geometry 60x15+400+300 -e sleep 600 &
+    wait_for 10 xdotool search --name '^two$'
+    python3 - <<'PY' &
+import gi, subprocess
+gi.require_version('Gtk', '3.0'); gi.require_version('Gdk', '3.0')
+from gi.repository import Gtk, Gdk, GLib
+w = Gtk.Window(title='dock')
+w.set_type_hint(Gdk.WindowTypeHint.DOCK)
+w.set_default_size(1600, 40)
+w.move(0, 860)
+def strut():
+    xid = w.get_window().get_xid()
+    subprocess.run(['xprop', '-id', str(xid), '-f', '_NET_WM_STRUT_PARTIAL', '32c', '-set', '_NET_WM_STRUT_PARTIAL',
+                    '0,0,0,40,0,0,0,0,0,0,0,1599'])
+    subprocess.run(['xprop', '-id', str(xid), '-f', '_NET_WM_STRUT', '32c', '-set', '_NET_WM_STRUT', '0,0,0,40'])
+    return False
+w.connect('map-event', lambda *a: GLib.timeout_add(100, strut))
+w.show_all()
+GLib.timeout_add(600000, Gtk.main_quit)
+Gtk.main()
+PY
+    wait_for 10 sh -c 'xprop -id $(xdotool search --name "^dock$" | head -1) _NET_WM_STRUT_PARTIAL | grep -q 40'
+    sleep 0.5
+    one=$(xdotool search --name '^one$' | head -1)
+    two=$(xdotool search --name '^two$' | head -1)
+    xdotool windowactivate --sync "$one" >/dev/null 2>&1; sleep 0.3
+    # The frame the WM drew, from X itself: client position + _NET_FRAME_EXTENTS.
+    eval "$(xwininfo -id "$one" | awk '/Absolute upper-left X/{print "cx="$4} /Absolute upper-left Y/{print "cy="$4} /Width/{print "cw="$2} /Height/{print "ch="$2}')"
+    ext=$(xprop -id "$one" _NET_FRAME_EXTENTS | sed 's/.*= //; s/ //g')
+    expected=$(python3 -c "l,r,t,b=map(int,'$ext'.split(',')); print([$cx-l,$cy-t,$cw+l+r,$ch+t+b])")
+    out=$XDG_RUNTIME_DIR/$name.json
+    SNOWFALL_WINDOW_SOURCE=x11 "$DUMP" --wait 300 \
+        --then "xdotool windowactivate --sync $two; xdotool windowmove --sync $two 500 350; xdotool set_desktop_for_window $one 1; sleep 0.2" \
+        --wait-after 600 > "$out" 2>"$XDG_RUNTIME_DIR/$name.dump.log"
+    cat "$XDG_RUNTIME_DIR/$name.dump.log"
+    check "$name: x11 source chosen and valid" "d['source'] == 'x11' and d['valid'] and d['knowsWindows']" "$out"
+    check "$name: one, two reported, the dock is not" "win(d,'one') and win(d,'two') and not win(d,'dock')" "$out"
+    check "$name: frame = client + _NET_FRAME_EXTENTS $expected (extents $ext)" "[win(d,'one')[k] for k in 'xywh'] == $expected" "$out"
+    check "$name: activated 'one' is on top and active" "order(d,'two','one') and win(d,'one')['active'] and not win(d,'two')['active']" "$out"
+    check "$name: work area = screen minus the 40 px dock strut" \
+        "[d['screens'][0]['available'][k] for k in 'xywh'] == [0, 0, 1600, 860] and d['screens'][0]['h'] == 900" "$out"
+    check "$name: after activate + move + desktop change (events): two active and moved, one on another desktop (openbox keeps it listed above)" \
+        "(order(e,'one','two') or not win(e,'one')['onCurrentDesktop']) and win(e,'two')['active'] and win(e,'two')['x'] != win(d,'two')['x'] and not win(e,'one')['onCurrentDesktop'] and win(e,'two')['onCurrentDesktop']" "$out"
+    xdotool windowminimize --sync "$two" >/dev/null 2>&1; sleep 0.3
+    SNOWFALL_WINDOW_SOURCE=x11 "$DUMP" --wait 200 > "$out" 2>/dev/null
+    check "$name: minimized window reported as minimized" "win(d,'two')['minimized']" "$out"
+    kill $wm $xvfb 2>/dev/null
+    pkill -f 'xterm -T' 2>/dev/null; pkill -f 'Gtk.main' 2>/dev/null
+    wait $xvfb 2>/dev/null
+}
+dbus-run-session -- sh -c 'true' >/dev/null 2>&1 # warm-up check that dbus works
+eval "$(dbus-launch --sh-syntax)"
+run_wm xfwm4 :91 xfwm4 --compositor=off
+run_wm openbox :92 openbox
+kill "$DBUS_SESSION_BUS_PID" 2>/dev/null
+finish

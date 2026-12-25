@@ -1,6 +1,8 @@
 # Shared helpers for the integration scripts (sourced inside the dev container).
 # Never inherit a desktop: these run only against the compositor the script starts itself.
-unset WAYLAND_DISPLAY DISPLAY SWAYSOCK I3SOCK HYPRLAND_INSTANCE_SIGNATURE XDG_CURRENT_DESKTOP DBUS_SESSION_BUS_ADDRESS
+unset WAYLAND_DISPLAY DISPLAY SWAYSOCK I3SOCK HYPRLAND_INSTANCE_SIGNATURE XDG_CURRENT_DESKTOP
+# The bus is kept only inside the private dbus-run-session a script starts for itself.
+[ -n "${SNOWFALL_IN_DBUS:-}" ] || unset DBUS_SESSION_BUS_ADDRESS
 BUILD=${BUILD:-$(pwd)/build-ct}
 DUMP="$BUILD/tests/dump-windows"
 export QT_QPA_PLATFORM=offscreen
@@ -21,7 +23,7 @@ def order(pic, *titles):
     return all(i >= 0 for i in idx) and idx == sorted(idx)
 ok = eval(sys.argv[2])
 if not ok:
-    print(json.dumps(lines, indent=1)[:4000], file=sys.stderr)
+    print(json.dumps(lines)[:6000], file=sys.stderr)
 sys.exit(0 if ok else 1)
 PY
     then ok "$1"; else fail "$1"; fi
