@@ -71,7 +71,10 @@ function describe(w, active) {
     d.id = String(w.internalId !== undefined ? w.internalId : w.windowId);
     d.appId = appId;
     d.caption = String(w.caption || "");
-    d.normal = (w.normalWindow || w.dialog) === true && !w.specialWindow;
+    // Snowfall's own overlay is a layer-shell surface (or an X11 override-redirect window): never a window here.
+    // The settings window shares the app id "snowfall" and does catch snow; the overlay takes no input.
+    var ours = appId === "snowfall-overlay" || (appId === "snowfall" && w.wantsInput === false);
+    d.normal = (w.normalWindow || w.dialog) === true && !w.specialWindow && !ours;
     d.minimized = w.minimized === true || w.hidden === true;
     d.onCurrentDesktop = onCurrentDesktop(w) && onCurrentActivity(w);
     d.fullscreen = w.fullScreen === true;
