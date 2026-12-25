@@ -52,11 +52,22 @@ jobs:
           persist-credentials: false
       - name: Dev image (Xvfb + xfwm4, Sway, KWin, GNOME Shell)
         run: docker build -q -t snowfall-dev:debian13 -f packaging/ci/debian13-dev.Dockerfile packaging/ci
+      # Timing-sensitive on shared runners (seen: shake on Sway, xfwm4 not publishing EWMH yet): each suite gets one
+      # retry; a retry that passes is reported as a warning so flakiness stays visible.
       - name: Overlay engine end-to-end (X11, Sway, KWin --virtual)
-        run: ./snowfall.sh test --overlay
+        run: |
+          rc=0
+          for t in x11 sway kwin; do
+            if ! ./snowfall.sh test --overlay "$t"; then
+              echo "::warning::overlay e2e $t failed once, retrying"
+              ./snowfall.sh test --overlay "$t" || rc=1
+            fi
+          done
+          exit $rc
       - name: Window sources against live compositors (X11, Sway, KWin, GNOME)
         if: ${{ !cancelled() }}
-        run: tests/sources/container.sh all
+        # Both suites use build-ct/ but mount the tree at different paths: start from a clean one.
+        run: rm -rf build-ct && tests/sources/container.sh all
       - name: Test output
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

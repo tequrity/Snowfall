@@ -10,9 +10,9 @@ pkgdesc='Snow on the desktop that piles up on windows (KWin effect on Plasma, an
 arch=('x86_64')
 url='https://github.com/tequrity/Snowfall'
 license=('MIT')
-depends=('qt6-base' 'kconfig' 'layer-shell-qt' 'libxcb' 'wayland' 'hicolor-icon-theme')
+depends=('qt6-base' 'kconfig' 'layer-shell-qt' 'libxcb' 'wayland' 'qt6-wayland' 'hicolor-icon-theme')
 makedepends=('cmake' 'ninja' 'extra-cmake-modules' 'kwin' 'kcoreaddons' 'qt6-declarative' 'qt6-tools' 'qt6-translations'
-             'qt6-wayland' 'wayland-protocols' 'libx11' 'xcb-util-wm')
+             'wayland-protocols' 'libx11' 'xcb-util-wm')
 checkdepends=('dbus')
 optdepends=('kwin: the KWin effect, preferred on KDE Plasma'
             'plasma-workspace: the Snowfall panel button')

@@ -49,6 +49,12 @@ BuildRequires:  cmake(KWin)
 %if %{with effect}
 Enhances:       kwin-libs
 %endif
+# The overlay engine on Wayland desktops uses Qt's Wayland platform plugin (loaded at run time, so not auto-detected).
+%if 0%{?suse_version}
+Recommends:     qt6-wayland
+%else
+Recommends:     qt6-qtwayland
+%endif
 Suggests:       plasma-workspace
 
 %description

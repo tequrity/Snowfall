@@ -104,6 +104,7 @@ build_deb() {
   {
     printf '%s\n' "Package: snowfall" "Version: $VERSION" "Architecture: $arch" \
       "Maintainer: tequrity <185070398+tequrity@users.noreply.github.com>" "Depends: $shlibs" \
+      "Recommends: qt6-wayland" \
       "Suggests: plasma-workspace, qml6-module-org-kde-kirigami, qml6-module-org-kde-plasma-plasma5support"
     [[ -z $relation ]] || echo "$relation"
     cat <<'CONTROL'
