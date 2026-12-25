@@ -552,7 +552,11 @@ fetch_ci_artifacts() { # $1 = destination, $2 = run id (default: the newest succ
   fi
   sha=$(gh run view "$run" -R "$repo" --json headSha --jq .headSha)
   if git -C "$ROOT" rev-parse -q --verify "$tag^{commit}" >/dev/null; then
-    [[ $sha == "$(git -C "$ROOT" rev-parse "$tag^{commit}")" ]] || die "запуск $run зібрано з $sha, а $tag — інший коміт"
+    if [[ $sha != "$(git -C "$ROOT" rev-parse "$tag^{commit}")" ]]; then
+      # A run picked by number (e.g. a test run from a branch) is allowed, with a warning; the automatic pick is not.
+      [[ -n ${2:-} ]] || die "запуск $run зібрано з $sha, а $tag — інший коміт"
+      say "Увага: запуск $run зібрано з ${sha:0:12}, а не з $tag"
+    fi
   else
     say "Тегу $tag тут немає — не перевірено, що запуск $run зібрано з нього (коміт $sha)"
   fi

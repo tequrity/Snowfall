@@ -6,7 +6,6 @@ name: Release packages
 on:
   push:
     tags: ['v*']
-    branches: [ci-1.5] # TEMPORARY: lets the branch run this before the file is on main (workflow_dispatch needs that)
   workflow_dispatch:
 permissions:
   contents: read
