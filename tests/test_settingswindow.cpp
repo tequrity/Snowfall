@@ -1,3 +1,4 @@
+#include <QLabel>
 #include "settingswindow.h"
 
 #include <KConfigGroup>
@@ -119,6 +120,14 @@ private Q_SLOTS:
         s->setFocus();
         QTest::keyClick(s, Qt::Key_Right);
         QVERIFY(s->value() != before);
+    }
+    void versionIsShownInTitleAndWindow()
+    {
+        SettingsWindow w;
+        QVERIFY(w.windowTitle().contains(QStringLiteral(SNOWFALL_VERSION)));
+        auto *label = w.findChild<QLabel *>(QStringLiteral("version"));
+        QVERIFY(label);
+        QVERIFY(label->text().contains(QStringLiteral(SNOWFALL_VERSION)));
     }
     void windowWorksWithoutKWin()
     {

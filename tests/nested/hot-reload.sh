@@ -8,7 +8,7 @@ BUILD=$(realpath "$1"); WORK=$2
 mkdir -p "$WORK"
 STAGE=$(mktemp -d "$WORK/stage.XXXX")
 cp -r "$BUILD/plugins" "$STAGE/"
-IMPL=$(ls "$STAGE"/plugins/kwin/effects/snowfall/libsnowfall-effect-*.so)
+IMPL=$(ls "$STAGE"/plugins/kwin/effects/snowfall/libsnowfall-effect-*.so | sort -V | tail -1)  # newest = what the loader picks
 VER=$(basename "$IMPL" .so); VER=${VER#libsnowfall-effect-}
 python3 - "$IMPL" "$VER" "$STAGE/new.so" <<'PY'
 import sys

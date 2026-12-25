@@ -58,6 +58,7 @@ struct Flake {
     float volume = 0; // snow volume this flake carries (px^2)
     std::uint8_t layer = 0;
     bool loose = false;
+    float breakIn = 0; // a shaken-off clump breaks into powder after this many seconds (0 = not a clump)
     int home = 0; // screen index it respawns on
 };
 
@@ -78,6 +79,9 @@ struct Stats {
 class Simulation
 {
 public:
+    /// A window top closer than this to the top of its screen collects no snow (px).
+    static constexpr double MinRoomAbove = 8.0;
+
     explicit Simulation(unsigned seed = std::random_device{}());
 
     void configure(const Settings &settings);
@@ -129,10 +133,11 @@ private:
     void rebuildPool();
     Flake makeFlake(int screen, bool anywhere);
     void respawn(Flake &f);
-    void spawnLoose(double gx, double gy, double volume, double vx, double vy);
+    bool spawnLoose(double gx, double gy, double volume, double vx, double vy);
     void spill(const std::vector<Spill> &spills, double originX, double originY, double vx, double vy);
     void computeVisibility();
     double bottomAt(double x, int home) const;
+    bool roomAbove(const Rect &r) const;
     bool tryLand(Flake &f, double prevBottom);
 
     Settings m_settings;

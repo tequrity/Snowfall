@@ -37,6 +37,7 @@ Open it from the menu (*Снігопад*), by middle-clicking the ❄ panel but
 - **"KWin не відповідає"** — not a Plasma Wayland session.
 - **Snow vanished after a system update** — KWin was updated; install the Snowfall build for the new version.
 - **Installed a new version but the snow behaves the old way** — press <kbd>Перезапустити</kbd>; no need to log out.
+- **Which version do I have** — in the window title and the line at the bottom; if it says an older effect is running, press <kbd>Перезапустити</kbd>.
 - **Back to the defaults** — <kbd>Типові значення</kbd>.
 
 Help inside the app: the <kbd>?</kbd> button or <kbd>F1</kbd>.

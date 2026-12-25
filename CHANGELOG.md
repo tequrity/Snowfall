@@ -2,6 +2,38 @@
 
 All notable changes to Snowfall. Versions follow [semver](https://semver.org/).
 
+## [1.3.2] — 2026-12-25
+
+- Fixed: snow shaken off a window looked like flakes suddenly growing — it was spawned as big, bright flakes.
+  It now comes off as fine powder (smaller and fainter than the snow falling around), with an occasional small
+  clump that breaks apart in the air a moment later; the light powder is braked by the air and drifts down
+  slower than falling snow.
+
+## [1.3.1] — 2026-12-25
+
+- Fixed: a maximized (or top-tiled) window collected snow above the screen edge, where it can't be seen — only the
+  overhang and its shadow showed, like a dirty strip on the title bar. Windows whose top is closer than 8 px to the
+  top of their screen now collect no snow, and maximizing a snowy window clears its drift.
+
+## [1.3.0] — 2026-12-25
+
+- **Snow that looks like snow.** Drifts are now drawn per pixel by a shader: a lumpy, grainy surface made of soft
+  clumps lit from the upper left, cool blue shade on the sides and underneath, light scattering in thick snow,
+  an uneven overhang with drips and a soft contact shadow, and glinting crystals. If the shader can't be built on
+  a system, the simpler 1.2.0 look is used.
+- The settings window shows the version — in the title and at the bottom. If KWin still runs an older effect,
+  the bottom line says so and suggests <kbd>Перезапустити</kbd>.
+
+## [1.2.0] — 2026-12-25
+
+- **Realistic snow on windows and panels** instead of a flat white strip:
+  - wet, cohesive snow ends in rounded "pillow" edges instead of thin dry slopes;
+  - volume lighting: the side facing the light (upper left) is warm white, the side and the underside turned
+    away are cool blue, deeper snow glows faintly blue;
+  - thicker snow sags over the front edge as an uneven fringe, with a soft contact shadow below it;
+  - the surface is gently uneven (stable from frame to frame), and a few crystals twinkle in the light.
+- Update without logging out: install the package, then `snowfall restart`.
+
 ## [1.1.1] — 2026-12-25
 
 - Fixed: a home-folder copy installed from the AppImage (`install-user`) came first in KWin's plugin path and

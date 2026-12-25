@@ -3,6 +3,7 @@
 
 #include "simulation.h"
 
+#include <QElapsedTimer>
 #include <QRectF>
 #include <memory>
 #include <vector>
@@ -10,6 +11,7 @@
 namespace KWin
 {
 class GLTexture;
+class GLShader;
 class RenderTarget;
 class RenderViewport;
 }
@@ -31,9 +33,18 @@ public:
                    double opacity = 1.0);
 
 private:
+    static constexpr int HeightTexels = 4096; // columns of the widest drift drawn with the shader (8192 px)
     void ensureTextures();
+    bool ensureDriftShader();
+    void drawDriftFallback(const KWin::RenderTarget &target, const KWin::RenderViewport &viewport, const Drift &drift, double x,
+                           double y, double opacity);
     std::unique_ptr<KWin::GLTexture> m_flake;
     std::unique_ptr<KWin::GLTexture> m_snow;
+    std::unique_ptr<KWin::GLTexture> m_shadow;
+    std::unique_ptr<KWin::GLShader> m_driftShader;
+    std::unique_ptr<KWin::GLTexture> m_heights;
+    bool m_shaderTried = false;
+    QElapsedTimer m_clock; // drives the glints' twinkle
 };
 
 } // namespace Snowfall

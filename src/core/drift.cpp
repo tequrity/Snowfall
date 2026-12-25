@@ -133,9 +133,12 @@ std::vector<Spill> Drift::settle(double dt, double maxH)
         }
     }
     // Flow fraction per step; a few iterations keep it stable at any frame rate.
+    // Near the ends the rounded edge below is steeper than the angle of repose on purpose (cohesion), so the
+    // sideways flow only works inside.
+    const int edge = n >= 8 ? std::min(n / 2, 8) - 1 : 0;
     const double flow = std::min(0.5, 6.0 * dt);
     for (int iter = 0; iter < 2; ++iter) {
-        for (int i = 0; i + 1 < n; ++i) {
+        for (int i = edge; i + 1 < n - edge; ++i) {
             const double diff = m_h[i] - m_h[i + 1];
             if (std::abs(diff) > MaxStep) {
                 const double move = (std::abs(diff) - MaxStep) * flow * 0.5 * (diff > 0 ? 1 : -1);
@@ -144,15 +147,32 @@ std::vector<Spill> Drift::settle(double dt, double maxH)
             }
         }
     }
-    // Ends: nothing holds the snow beyond the edge, so near each end the pile can be at most as tall
-    // as the angle of repose allows; the rest slides off over the edge.
-    for (int i = 0; i < n; ++i) {
-        const double fromEdge = std::min(i, n - 1 - i) + 0.5;
-        const double cap = fromEdge * MaxStep;
-        if (cap < maxH && m_h[i] > cap) {
-            const double off = m_h[i] - cap;
-            m_h[i] = static_cast<float>(cap);
-            spills.push_back({i < n / 2 ? -ColumnWidth : m_width + ColumnWidth, off});
+    // Ends: wet, cohesive snow on a panel or roof ends in a rounded edge (a quarter ellipse whose radius
+    // grows with the layer), not in a dry 40-degree slope. Whatever sticks out beyond it slides off the edge.
+    const int span = std::min(n / 2, 8);
+    for (int side = 0; side < 2 && span >= 2; ++side) {
+        auto at = [&](int k) -> float & {
+            return side == 0 ? m_h[k] : m_h[n - 1 - k];
+        };
+        double plateau = 0;
+        for (int k = 0; k < std::min(n, 2 * span); ++k) {
+            plateau = std::max(plateau, static_cast<double>(at(k)));
+        }
+        if (plateau <= 0.05) {
+            continue;
+        }
+        const double radius = std::clamp(plateau * 0.8, 2.0 * ColumnWidth, span * ColumnWidth);
+        for (int k = 0; k < span; ++k) {
+            const double d = (k + 0.5) * ColumnWidth;
+            if (d >= radius) {
+                break;
+            }
+            const double t = 1.0 - d / radius;
+            const double cap = plateau * std::sqrt(std::max(0.0, 1.0 - t * t));
+            if (at(k) > cap) {
+                spills.push_back({side == 0 ? -ColumnWidth : m_width + ColumnWidth, at(k) - cap});
+                at(k) = static_cast<float>(cap);
+            }
         }
     }
     for (int i = 0; i < n; ++i) {

@@ -55,6 +55,26 @@ private Q_SLOTS:
         run(sim, 30);
         QVERIFY(sim.drift(1)->totalVolume() > 0);
     }
+    void windowAtTheTopOfTheScreenGetsNoDrift()
+    {
+        Simulation sim(2);
+        sim.configure(denseSettings());
+        sim.setScreens({screen(0, 1200, 900)});
+        sim.setWindows({{1, {0, 0, 1200, 860}, true, true}}); // maximized: no room above for snow
+        run(sim, 30);
+        QVERIFY(sim.drift(1)->empty());
+    }
+    void maximizingAWindowRemovesItsDrift()
+    {
+        Simulation sim(2);
+        sim.configure(denseSettings());
+        sim.setScreens({screen(0, 1200, 900)});
+        sim.setWindows({{1, {200, 300, 600, 400}, true, true}});
+        run(sim, 30);
+        QVERIFY(!sim.drift(1)->empty());
+        sim.setWindows({{1, {0, 0, 1200, 860}, true, true}});
+        QVERIFY(sim.drift(1)->empty());
+    }
     void windowThatDoesNotCollectStaysClean()
     {
         Simulation sim(3);
@@ -202,6 +222,46 @@ private Q_SLOTS:
         }
         QVERIFY(sim.drift(1)->totalVolume() < before * 0.2);
         QVERIFY(sim.stats().loose > 0);
+    }
+    void shakenSnowIsFinePowderNotBigFlakes()
+    {
+        Simulation sim(12);
+        Settings s = denseSettings();
+        sim.configure(s);
+        sim.setScreens({screen(0, 1600, 900)});
+        sim.setWindows({{1, {400, 300, 600, 400}, true, true}});
+        run(sim, 30);
+        // typical size of the regular flakes around
+        double sum = 0;
+        int n = 0;
+        for (const Flake &f : sim.flakes()) {
+            if (!f.loose) {
+                sum += f.r;
+                ++n;
+            }
+        }
+        const double typical = sum / n;
+        sim.shakeAll();
+        double looseSum = 0;
+        int loose = 0;
+        double biggest = 0;
+        for (const Flake &f : sim.flakes()) {
+            if (f.loose) {
+                looseSum += f.r;
+                biggest = std::max(biggest, f.r);
+                ++loose;
+            }
+        }
+        QVERIFY(loose > 50);
+        QVERIFY2(looseSum / loose <= typical, qPrintable(QStringLiteral("shaken %1 vs falling %2").arg(looseSum / loose).arg(typical)));
+        QVERIFY(biggest <= 2.6 * s.flakeSize); // an occasional small clump, never a big flake
+        // clumps break apart in the air: after a moment there are no clumps left
+        run(sim, 0.6);
+        for (const Flake &f : sim.flakes()) {
+            if (f.loose) {
+                QVERIFY(f.r <= 1.6 * s.flakeSize);
+            }
+        }
     }
     void gentleDragKeepsSnowOnTheWindow()
     {

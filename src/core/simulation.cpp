@@ -149,24 +149,34 @@ void Simulation::respawn(Flake &f)
     f = makeFlake(f.home, false);
 }
 
-void Simulation::spawnLoose(double gx, double gy, double volume, double vx, double vy)
+bool Simulation::spawnLoose(double gx, double gy, double volume, double vx, double vy)
 {
     if (m_looseCount >= MaxLoose || volume <= 0) {
-        return;
+        return false;
     }
     std::uniform_real_distribution<double> u(0.0, 1.0);
     Flake f = makeFlake(0, false);
     f.loose = true;
     f.layer = 1;
-    f.r = (1.4 + 1.6 * u(m_rng)) * m_settings.flakeSize;
-    f.alpha = 0.9f;
+    // Mostly powder grains, smaller than the flakes falling around; now and then a small clump that breaks
+    // apart in the air a moment later.
+    if (u(m_rng) < 0.12) {
+        f.r = (1.7 + 0.8 * u(m_rng)) * m_settings.flakeSize;
+        f.breakIn = static_cast<float>(0.12 + 0.3 * u(m_rng));
+        f.alpha = 0.85f;
+    } else {
+        f.r = (0.55 + 0.85 * u(m_rng)) * m_settings.flakeSize;
+        f.breakIn = 0;
+        f.alpha = static_cast<float>(0.6 + 0.3 * u(m_rng));
+    }
     f.volume = static_cast<float>(volume);
     f.x = gx + (u(m_rng) - 0.5) * 3.0;
     f.y = gy - u(m_rng) * 3.0;
     f.vx = vx * 0.7 + (u(m_rng) - 0.5) * 80.0;
     f.vy = vy * 0.7 - 30.0 * u(m_rng);
-    f.terminalVy = (60 + 90 * u(m_rng)) * m_settings.fallSpeed;
-    f.swayAmp *= 0.5f;
+    // Light powder is braked by the air: after the throw it drifts down slower than falling snow.
+    f.terminalVy = (35 + 55 * u(m_rng)) * m_settings.fallSpeed;
+    f.swayAmp *= 0.8f;
     // home: the screen under the point, so it is removed at the right bottom
     for (int s = 0; s < static_cast<int>(m_screens.size()); ++s) {
         if (m_screens[s].geometry.containsX(gx)) {
@@ -176,6 +186,7 @@ void Simulation::spawnLoose(double gx, double gy, double volume, double vx, doub
     }
     m_flakes.push_back(f);
     ++m_looseCount;
+    return true;
 }
 
 void Simulation::spill(const std::vector<Spill> &spills, double originX, double originY, double vx, double vy)
@@ -183,9 +194,9 @@ void Simulation::spill(const std::vector<Spill> &spills, double originX, double 
     std::uniform_real_distribution<double> u(0.0, 1.0);
     for (const Spill &s : spills) {
         const double volume = s.height * Drift::ColumnWidth;
-        // One loose flake carries ~ the volume of a mid-size flake; small spills spawn probabilistically
-        // so the total amount of snow is conserved on average.
-        const double unit = M_PI * 2.0 * 2.0 * m_settings.flakeSize * m_settings.flakeSize;
+        // Snow comes off a drift as fine powder: one loose grain carries ~ the volume of a small flake; small
+        // spills spawn probabilistically so the total amount of snow is conserved on average.
+        const double unit = M_PI * 1.6 * 1.6 * m_settings.flakeSize * m_settings.flakeSize;
         double n = volume / unit;
         int whole = static_cast<int>(n);
         if (u(m_rng) < n - whole) {
@@ -221,6 +232,12 @@ void Simulation::setWindows(const std::vector<WindowInfo> &windows)
         st.rect = w.rect;
         st.seen = true;
         st.collects = w.collects;
+        // A window pressed against the top of the screen (maximized, tiled) has no room for a drift: the snow
+        // would lie off-screen and only its overhang and shadow would show, like dirt on the title bar.
+        if (!roomAbove(w.rect)) {
+            st.collects = false;
+            st.drift.clear();
+        }
         if (w.occludes || w.collects) {
             m_order.push_back(w.id);
         }
@@ -314,6 +331,18 @@ double Simulation::bottomAt(double x, int home) const
     return bottom;
 }
 
+bool Simulation::roomAbove(const Rect &r) const
+{
+    const double cx = r.x + r.w / 2.0;
+    for (const ScreenInfo &sc : m_screens) {
+        const Rect &g = sc.geometry;
+        if (cx >= g.x && cx < g.right() && r.y >= g.y && r.y < g.y + g.h) {
+            return r.y - g.y >= MinRoomAbove;
+        }
+    }
+    return false; // the top edge is outside every screen
+}
+
 bool Simulation::tryLand(Flake &f, double prevBottom)
 {
     const double bottom = f.y + f.r * 0.5;
@@ -395,18 +424,39 @@ void Simulation::step(double dt)
             }
         }
 
-        bool done = tryLand(f, prevBottom);
-        if (!done && f.y - f.r > bottomAt(f.x, f.home) + 10) {
+        if (f.loose && f.breakIn > 0) {
+            f.breakIn -= static_cast<float>(dt);
+            if (f.breakIn <= 0) {
+                // The clump falls apart into a few powder grains that keep its motion.
+                const double cx = f.x, cy = f.y, cvx = f.vx, cvy = f.vy, part = f.volume / 3.0;
+                f.breakIn = 0;
+                f.r = 0.9 * m_settings.flakeSize;
+                f.volume = static_cast<float>(part);
+                for (int k = 0; k < 2; ++k) {
+                    if (!spawnLoose(cx, cy, part, cvx / 0.7, cvy / 0.7)) {
+                        break;
+                    }
+                    Flake &g = m_flakes.back();
+                    if (g.breakIn > 0) { // a grain is never a clump again
+                        g.breakIn = 0;
+                        g.r = (0.55 + 0.85 * 0.5) * m_settings.flakeSize;
+                    }
+                }
+            }
+        }
+        Flake &cur = m_flakes[i]; // spawnLoose may have reallocated the vector
+        bool done = tryLand(cur, prevBottom);
+        if (!done && cur.y - cur.r > bottomAt(cur.x, cur.home) + 10) {
             done = true;
         }
         if (done) {
-            if (f.loose) {
+            if (cur.loose) {
                 m_flakes[i] = m_flakes.back();
                 m_flakes.pop_back();
                 --m_looseCount;
                 --i;
             } else {
-                respawn(f);
+                respawn(cur);
             }
         }
     }

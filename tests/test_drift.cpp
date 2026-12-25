@@ -1,3 +1,4 @@
+#include <random>
 #include "drift.h"
 
 #include <QTest>
@@ -67,17 +68,29 @@ private Q_SLOTS:
         }
         QVERIFY(leftSpill);
     }
-    void pileEndsAreSlopedNotVertical()
+    void pileEndsAreRoundedLikeWetSnow()
     {
         Drift d(200);
-        for (int i = 0; i < 400; ++i) {
-            d.add(100, 30);
+        std::mt19937 rng(1);
+        std::uniform_real_distribution<double> x(0, 200);
+        for (int i = 0; i < 3000; ++i) { // even snowfall over the whole edge
+            d.add(x(rng), 3);
             d.settle(0.016, 20);
         }
-        // The outermost columns stay low on both ends, the middle is full.
-        QVERIFY(d.columns().front() < 2.0f);
-        QVERIFY(d.columns().back() < 2.0f);
-        QVERIFY(d.heightAt(100) > 10.0);
+        const auto &h = d.columns();
+        const float mid = h[h.size() / 2];
+        QVERIFY(mid > 10.0f);
+        // Each end is lower than the middle, but not a thin dry slope: a rounded edge that rises steadily.
+        for (int side = 0; side < 2; ++side) {
+            auto at = [&](int k) {
+                return side == 0 ? h[k] : h[h.size() - 1 - k];
+            };
+            QVERIFY(at(0) < mid * 0.6f);
+            QVERIFY(at(0) > mid * 0.2f);
+            for (int k = 0; k < 4; ++k) {
+                QVERIFY(at(k + 1) >= at(k) - 0.01f);
+            }
+        }
     }
     void meltRemovesSnowEvenly()
     {

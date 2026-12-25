@@ -125,7 +125,7 @@ void SettingsWindow::applyTheme(Theme theme)
 SettingsWindow::SettingsWindow(QWidget *parent)
     : QWidget(parent)
 {
-    setWindowTitle(QStringLiteral("Снігопад — налаштування"));
+    setWindowTitle(QStringLiteral("Снігопад %1 — налаштування").arg(QStringLiteral(SNOWFALL_VERSION)));
     setWindowIcon(QIcon::fromTheme(QStringLiteral("org.tequrity.snowfall"), QIcon::fromTheme(QStringLiteral("weather-snow"))));
 
     KSharedConfig::Ptr config = KSharedConfig::openConfig(configFileName(), KConfig::SimpleConfig);
@@ -327,6 +327,13 @@ SettingsWindow::SettingsWindow(QWidget *parent)
     footer->addWidget(close);
     col->addLayout(footer);
 
+    // Version line: the installed app and the effect KWin is actually running (they differ until a restart).
+    m_version = new QLabel;
+    m_version->setObjectName(QStringLiteral("version"));
+    m_version->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    m_version->setEnabled(false); // muted text
+    col->addWidget(m_version);
+
     // Help side panel
     m_help = new QTextBrowser;
     m_help->setObjectName(QStringLiteral("helpPanel"));
@@ -436,6 +443,16 @@ void SettingsWindow::refreshState()
     } else {
         m_state->setText(loaded ? QStringLiteral("Зміни застосовуються одразу.") : QStringLiteral("Натисніть, щоб увімкнути сніг."));
     }
+
+    const QString running = loaded ? m_control.runningVersion() : QString();
+    QString version = QStringLiteral("Версія %1").arg(QStringLiteral(SNOWFALL_VERSION));
+    if (!running.isEmpty() && running != QStringLiteral(SNOWFALL_VERSION)) {
+        version += QStringLiteral(" · зараз працює ефект %1 — натисніть «Перезапустити»").arg(running);
+        m_version->setEnabled(true);
+    } else {
+        m_version->setEnabled(false);
+    }
+    m_version->setText(version);
 
     UserInstall install;
     if (!available && UserInstall::isPortable() && !install.isInstalled()) {

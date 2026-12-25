@@ -8,7 +8,7 @@
 
 ![Plasma 6.3](https://img.shields.io/badge/KDE_Plasma-6.3-1d99f3?logo=kde&logoColor=white)
 ![Wayland](https://img.shields.io/badge/session-Wayland-555)
-![Version](https://img.shields.io/badge/version-1.1.1-4c8)
+![Version](https://img.shields.io/badge/version-1.3.2-4c8)
 ![Packages](https://img.shields.io/badge/packages-.deb_·_AppImage-777)
 
 </div>
@@ -32,7 +32,7 @@ Snowfall is a KWin effect, so it needs **KDE Plasma 6.3 on Wayland** (Debian 13 
 ### Package (.deb) — recommended
 
 ```bash
-sudo apt install ./snowfall_1.1.1_amd64.deb
+sudo apt install ./snowfall_1.3.2_amd64.deb
 snowfall on
 ```
 
@@ -42,8 +42,8 @@ search **Снігопад** → drag it to the panel.
 ### Portable (AppImage) — no root
 
 ```bash
-chmod +x Snowfall-1.1.1-x86_64.AppImage
-./Snowfall-1.1.1-x86_64.AppImage install-user
+chmod +x Snowfall-1.3.2-x86_64.AppImage
+./Snowfall-1.3.2-x86_64.AppImage install-user
 ```
 
 It lists exactly what will be created in your home folder and asks for confirmation. **Log out and back in once** —

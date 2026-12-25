@@ -40,3 +40,18 @@ Settings window → writes `~/.config/snowfallrc` (debounced 150 ms) → D-Bus `
 
 A crash inside an effect crashes `kwin_wayland`, i.e. the whole session. `tests/nested/run-nested.sh` starts a private
 KWin (in a window or headless `--virtual`) on its own D-Bus and config dir, with `QT_PLUGIN_PATH` pointing at `build/plugins`.
+
+## Drift look (1.2.0, shader since 1.3.0)
+
+`Drift::settle` rounds both ends into a quarter ellipse (radius ~0.8 × the local layer height, ≤ 16 px); the
+sideways angle-of-repose flow is skipped in that end zone so the rounded edge survives. `Renderer::drawDrift`
+draws per 2 px column: the body (texture u = lighting from the surface slope, v = depth below the surface),
+a soft rim above it, an overhanging fringe below the edge line (≈0.2 × height, ≤ 4.5 px, value noise), a contact
+shadow (separate texture, drawn first) and twinkling glints (flake texture, time from a QElapsedTimer).
+All noise is seeded by the drift's position, so nothing shimmers between frames.
+
+Since 1.3.0 `Renderer::drawDrift` uploads the column heights into a 4096×1 RGBA8 texture (h·2 = R·255 + G, exact
+under linear filtering) and draws one quad per drift with `src/effect/snowshader.h`: lumpy surface (fbm),
+bump-mapped clumps, wrap lighting, subsurface tint, overhang, contact shadow and glints, all in local px. GLSL
+header: `#version 300 es` on GLES, `#version 140` otherwise. On a shader failure it falls back to the 1.2.0 geometry
+path (`drawDriftFallback`).

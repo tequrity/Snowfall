@@ -63,6 +63,7 @@ private:
     QTimer *m_stateTimer = nullptr;
     QPushButton *m_toggle = nullptr;
     QLabel *m_state = nullptr;
+    QLabel *m_version = nullptr;
     QFrame *m_banner = nullptr;
     QLabel *m_bannerText = nullptr;
     QPushButton *m_bannerButton = nullptr;
