@@ -51,6 +51,9 @@ built_before() {
   src=$(mktemp -d "$root/build/upgrade-from-src.XXXXXX") # not /tmp: often a small tmpfs
   (cd "$root" && git ls-files -co --exclude-standard | tar -c -f - -T -) | tar -x -f - -C "$src"
   echo "$prev" > "$src/VERSION"
+  # The same places `snowfall.sh release` bumps, so the tree is consistent (tests/check-metadata.sh runs in the build).
+  sed -i "s/\"Version\": \"[0-9.]*\"/\"Version\": \"$prev\"/" "$src/plasmoid/org.tequrity.snowfall/metadata.json"
+  sed -i "s/^pkgver=.*/pkgver=$prev/" "$src/packaging/arch/PKGBUILD"
   file=$(bash -c 'source "$1/snowfall.sh"; distro_package "$2"' _ "$src" "$name")
   if [[ ! -f $out/$file ]]; then
     mkdir -p "$out"
