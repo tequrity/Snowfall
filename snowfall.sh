@@ -40,11 +40,14 @@ usage() {
                                           windows — інсталятор .exe і портативний .zip (у віртуальній Windows),
                                           all — усе
   ./snowfall.sh dev                       вкладений KWin у вікні з ефектом із build/ + вікно налаштувань
-  ./snowfall.sh test [--nested|--overlay|windows|packages [назва…]|updates [назва…]]
+  ./snowfall.sh test [--nested|--overlay|soak|perf|windows|packages [назва…]|updates [назва…]]
                                           юніт-тести; --nested — ще й смоук-тест у вкладеному KWin;
                                           --overlay [x11|sway|kwin|multimon-x11|multimon-sway|multimon-kwin|hyprland]
                                             — рушій-оверлей у контейнері (Docker); hyprland — у віртуальній
                                             машині QEMU в контейнері (потрібен /dev/kvm, інакше повільно);
+                                          soak — довгі тести фізики (400 сцен, 30 хв імітованого часу);
+                                          perf [gpu|cpu] — швидкодія оверлею: gpu — вкладений KWin на відеокарті,
+                                          cpu — контейнер без відеокарти (llvmpipe);
                                           windows — збірка, тести й перевірка інсталятора у віртуальній Windows;
                                           packages — встановлення пакетів із builds/ у чистих контейнерах;
                                           updates — самооновлення з фальшивого GitHub у контейнерах
@@ -473,6 +476,19 @@ cmd_test() {
   if [[ ${1:-} == windows ]]; then build_windows e2e; return; fi
   if [[ ${1:-} == packages ]]; then shift; cmd_test_packages "$@"; return; fi
   if [[ ${1:-} == updates ]]; then shift; cmd_test_updates "$@"; return; fi
+  if [[ ${1:-} == soak ]]; then
+    compile
+    say "Довгі тести фізики (ctest -C soak -L soak)"
+    (cd "$BUILD" && ctest -C soak -L soak --output-on-failure)
+    return
+  fi
+  if [[ ${1:-} == perf ]]; then
+    shift
+    [[ ${1:-} == cpu ]] || compile
+    say "Швидкодія рушія-оверлею (${1:-gpu})"
+    SNOWFALL_BUILD_DIR="$BUILD" "$ROOT/tests/perf/overlay-gpu.sh" "$@" || die "швидкодія рушія-оверлею поза межами"
+    return
+  fi
   if [[ ${1:-} == --overlay ]]; then
     shift
     say "Рушій-оверлей: наскрізні тести в контейнері (Xvfb + xfwm4, безголовий Sway, KWin --virtual, кілька моніторів, Hyprland у QEMU)"

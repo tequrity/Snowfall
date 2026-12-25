@@ -113,3 +113,21 @@ if(NOT WIN32 AND TARGET snowfallsources)
     add_executable(dump-windows sources/dump-windows.cpp)
     target_link_libraries(dump-windows PRIVATE snowfallsources)
 endif()
+
+# Physics invariants over many seeded random desktops, and a soak run: a short variant of each in every run; the long
+# ones (400 desktops, 30 simulated minutes) only in the "soak" configuration, so package builds that run plain ctest
+# stay fast: ctest -C soak -L soak (./snowfall.sh test soak).
+add_executable(test_physics physics/test_physics.cpp)
+target_include_directories(test_physics PRIVATE physics)
+target_link_libraries(test_physics PRIVATE snowfallcore Qt6::Test)
+add_test(NAME test_physics COMMAND test_physics)
+set_tests_properties(test_physics PROPERTIES TIMEOUT 300)
+add_test(NAME test_physics_many CONFIGURATIONS soak COMMAND test_physics randomScenarios)
+set_tests_properties(test_physics_many PROPERTIES ENVIRONMENT "SNOWFALL_PHYSICS_SEEDS=400" LABELS soak TIMEOUT 1800)
+
+add_executable(test_soak physics/test_soak.cpp)
+target_include_directories(test_soak PRIVATE physics)
+target_link_libraries(test_soak PRIVATE snowfallcore Qt6::Test)
+add_test(NAME test_soak COMMAND test_soak)
+add_test(NAME test_soak_long CONFIGURATIONS soak COMMAND test_soak)
+set_tests_properties(test_soak_long PROPERTIES ENVIRONMENT "SNOWFALL_SOAK_MINUTES=30" LABELS soak TIMEOUT 1800)
