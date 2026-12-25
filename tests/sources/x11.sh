@@ -69,5 +69,35 @@ dbus-run-session -- sh -c 'true' >/dev/null 2>&1 # warm-up check that dbus works
 eval "$(dbus-launch --sh-syntax)"
 run_wm xfwm4 :91 xfwm4 --compositor=off
 run_wm openbox :92 openbox
+# RandR 1.5 monitors of different sizes, one at a negative offset, one stacked below another. Xvfb keeps a single
+# monitor (it ignores `xrandr --setmonitor`), so the X server here is the rootless Xwayland of a headless sway,
+# whose outputs become RandR monitors; sway's X window manager publishes the EWMH lists.
+xmon=$XDG_RUNTIME_DIR/xmon
+mkdir -p "$xmon"
+cat > "$xmon/sway.conf" <<CFG
+xwayland enable
+output HEADLESS-1 resolution 1280x800 position 0 0
+output HEADLESS-2 resolution 1280x720 position -1280 200
+output HEADLESS-3 resolution 1024x640 position 128 800
+exec sh -c 'echo \$DISPLAY > $xmon/display'
+CFG
+WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=3 WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman sway -c "$xmon/sway.conf" >"$xmon/sway.log" 2>&1 &
+sway=$!
+if wait_for 15 test -s "$xmon/display"; then
+    export DISPLAY=$(cat "$xmon/display")
+    wait_for 15 sh -c 'xrandr --listmonitors | grep -q "Monitors: 3"'
+    xterm -T mon -geometry 60x10 -e sleep 600 &
+    wait_for 10 xdotool search --name '^mon$'
+    SNOWFALL_WINDOW_SOURCE=x11 "$DUMP" --wait 300 > "$xmon/out.json" 2>"$xmon/dump.log"
+    check "xwayland: three RandR monitors 1280x800, 1280x720 at (-1280, 200), 1024x640 below at (128, 800)" \
+        "sorted([s[k] for k in 'xywh'] for s in d['screens']) == [[-1280, 200, 1280, 720], [0, 0, 1280, 800], [128, 800, 1024, 640]]" "$xmon/out.json"
+    check "xwayland: no struts, each monitor's available area is the monitor" \
+        "all([s['available'][k] for k in 'xywh'] == [s[k] for k in 'xywh'] for s in d['screens'])" "$xmon/out.json"
+    check "xwayland: the X window is reported" "win(d, 'mon') is not None" "$xmon/out.json"
+    pkill -f 'xterm -T mon' 2>/dev/null
+else
+    fail "xwayland: sway did not start ($(tail -3 "$xmon/sway.log"))"
+fi
+kill $sway 2>/dev/null
 kill "$DBUS_SESSION_BUS_PID" 2>/dev/null
 finish

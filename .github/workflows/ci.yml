@@ -1,6 +1,7 @@
 # Every push and pull request: Linux build + unit tests + a clean-install check of the .deb (Debian 13 container)
 # + the updater end-to-end tests (fake GitHub),
-# the overlay engine and window-source end-to-end suites in headless compositors (dev container),
+# the overlay engine and window-source end-to-end suites in headless compositors (dev container; Hyprland in a
+# QEMU guest),
 # Windows build + unit tests + installer and portable zip (MSVC, Qt and Inno Setup pinned in snowfall.sh).
 # Third-party actions are pinned by commit SHA (the tag is in the comment).
 name: CI
@@ -58,19 +59,26 @@ jobs:
           persist-credentials: false
       - name: Dev image (Xvfb + xfwm4, Sway, KWin, GNOME Shell)
         run: docker build -q -t snowfall-dev:debian13 -f packaging/ci/debian13-dev.Dockerfile packaging/ci
+      # Hyprland needs a DRM device, so its suites run in a QEMU/KVM guest booted from this image (tests/vm/).
+      # GitHub's Linux runners have KVM, but /dev/kvm is root-only until a udev rule opens it.
+      - name: Hyprland image and KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          docker build -q -t snowfall-dev:hypr -f packaging/ci/arch-hypr-dev.Dockerfile packaging/ci
       # Timing-sensitive on shared runners: each suite gets one retry; a retry that passes leaves a warning so the
       # flakiness stays visible.
-      - name: Overlay engine end-to-end (X11, Sway, KWin --virtual)
+      - name: Overlay engine end-to-end (X11, Sway, KWin --virtual, each with mixed monitors; Hyprland)
         run: |
           rc=0
-          for t in x11 sway kwin; do
+          for t in x11 sway kwin multimon-x11 multimon-sway multimon-kwin hyprland; do
             if ! ./snowfall.sh test --overlay "$t"; then
               echo "::warning::overlay e2e $t failed once, retrying"
               ./snowfall.sh test --overlay "$t" || rc=1
             fi
           done
           exit $rc
-      - name: Window sources against live compositors (X11, Sway, KWin, GNOME)
+      - name: Window sources against live compositors (X11, Sway, KWin, GNOME, Hyprland)
         if: ${{ !cancelled() }}
         # Both suites use build-ct/ but mount the tree at different paths: start from a clean one.
         run: rm -rf build-ct && tests/sources/container.sh all
@@ -79,7 +87,9 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: log-e2e
-          path: build-ct/**/*.png
+          path: |
+            build-ct/**/*.png
+            build-hypr/overlay-e2e/**
           retention-days: 7
           if-no-files-found: ignore
 

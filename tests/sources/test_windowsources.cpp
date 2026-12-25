@@ -297,6 +297,7 @@ private Q_SLOTS:
     // hyprland
     void hyprlandOrdersByFloatingAndFocusHistory();
     void hyprlandScalesMonitorsAndSubtractsReserved();
+    void hyprlandParsesARecordingOfHyprland057();
     void hyprlandShownWorkspacesIncludeSpecialAndPinned();
     void hyprlandOldBoolFullscreen();
     void hyprlandRelevantEvents();
@@ -619,6 +620,35 @@ void TestWindowSources::hyprlandScalesMonitorsAndSubtractsReserved()
     QCOMPARE(s.screens[0].available, rect(0, 30, 2560, 1410)); // waybar at the top
     QCOMPARE(s.screens[1].geometry, rect(2560, 0, 2560, 1440)); // 3840x2160 at scale 1.5
     QCOMPARE(s.screens[1].available, s.screens[1].geometry);
+}
+
+// Recorded from Hyprland 0.57.2 by RECORD_FIXTURES=1 tests/sources/container.sh hyprland: monitors at 100 %, 125 % and
+// 150 % (one at a negative offset), 30 px reserved at the bottom of Virtual-1, no active window (focus on workspace 1
+// after a fullscreen toggle).
+void TestWindowSources::hyprlandParsesARecordingOfHyprland057()
+{
+    const DesktopSnapshot s = parseHyprland(QJsonDocument::fromJson(fixture("hyprland-live-clients.json")).array(),
+                                            QJsonDocument::fromJson(fixture("hyprland-live-monitors.json")).array(),
+                                            QJsonDocument::fromJson(fixture("hyprland-live-activewindow.json")).object());
+    QVERIFY(s.valid);
+    QCOMPARE(s.screens.size(), 3u);
+    QCOMPARE(s.screens[0].geometry, rect(0, 0, 1280, 800));
+    QCOMPARE(s.screens[0].available, rect(0, 0, 1280, 770));
+    QCOMPARE(s.screens[1].geometry, rect(1280, 160, 1024, 640)); // 1280x800 at 125 %
+    QCOMPARE(s.screens[2].geometry, rect(-800, -600, 800, 600)); // 1200x900 at 150 %
+    QCOMPARE(s.screens[2].available, s.screens[2].geometry);
+    QStringList order;
+    for (const RawWindow &w : s.bottomToTop) {
+        order << w.caption;
+        QVERIFY(w.normal && w.onCurrentDesktop && !w.fullscreen);
+    }
+    QCOMPARE(order.size(), 3);
+    QCOMPARE(order.first(), QStringLiteral("tiled-one")); // floating windows above the tiled one
+    QCOMPARE(byCaption(s, QStringLiteral("tiled-one"))->rect, rect(2, 2, 1276, 766));
+    QCOMPARE(byCaption(s, QStringLiteral("float-two"))->rect, rect(700, 100, 400, 300));
+    QCOMPARE(byCaption(s, QStringLiteral("second-three"))->rect, rect(1380, 260, 300, 200));
+    QVERIFY(byCaption(s, QStringLiteral("tiled-one"))->active); // no active window: focusHistoryID 0
+    QVERIFY(!byCaption(s, QStringLiteral("float-two"))->active);
 }
 
 void TestWindowSources::hyprlandShownWorkspacesIncludeSpecialAndPinned()

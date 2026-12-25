@@ -294,6 +294,59 @@ private Q_SLOTS:
         QVERIFY(sim.drift(1) == nullptr);
         QVERIFY(sim.stats().loose > looseBefore);
     }
+    // Monitors stacked vertically: the lower screen's flakes start just above its top edge, which is inside the
+    // upper screen right above that screen's ground. They must fall on to their own screen, not end up on the
+    // upper screen's ground (which starved the lower screen), whichever order the screens are listed in.
+    void stackedScreensEachGetTheirOwnGroundSnow_data()
+    {
+        QTest::addColumn<bool>("lowerFirst");
+        QTest::newRow("upper listed first") << false;
+        QTest::newRow("lower listed first") << true;
+    }
+    void stackedScreensEachGetTheirOwnGroundSnow()
+    {
+        QFETCH(bool, lowerFirst);
+        Simulation sim(21);
+        sim.configure(denseSettings());
+        ScreenInfo upper = screen(0, 1200, 900), lower = screen(100, 1000, 700);
+        upper.groundY = 900;
+        lower.geometry.y = 900;
+        lower.groundY = 1600;
+        sim.setScreens(lowerFirst ? std::vector<ScreenInfo>{lower, upper} : std::vector<ScreenInfo>{upper, lower});
+        run(sim, 40);
+        const double up = sim.ground(lowerFirst ? 1 : 0)->totalVolume() / 1200.0;
+        const double low = sim.ground(lowerFirst ? 0 : 1)->totalVolume() / 1000.0;
+        // The same density on both: about the same snow per pixel of ground width.
+        QVERIFY2(up > 0 && low > up * 0.6 && low < up * 1.6, qPrintable(QStringLiteral("per px: upper %1, lower %2").arg(up).arg(low)));
+    }
+    // Snow from a closed window on the upper of two stacked screens lands on the upper screen's ground, also when
+    // the lower screen is listed first (the first screen under the window's x is the wrong one).
+    void droppedSnowLandsOnTheScreenItFallsOn()
+    {
+        Simulation sim(22);
+        sim.configure(denseSettings());
+        ScreenInfo upper = screen(0, 1200, 900), lower = screen(0, 1200, 900);
+        upper.groundY = 900;
+        lower.geometry.y = 900;
+        lower.groundY = 1800;
+        sim.setScreens({lower, upper});
+        sim.setWindows({{1, {200, 300, 600, 400}, true, true}});
+        Settings noGround = denseSettings();
+        noGround.groundEnabled = false; // only the window collects while its drift grows
+        sim.configure(noGround);
+        run(sim, 30);
+        Settings quiet = denseSettings();
+        quiet.density = 10; // the least: almost only the window's snow moves now
+        sim.configure(quiet);
+        const double lowerBefore = sim.ground(0)->totalVolume(), upperBefore = sim.ground(1)->totalVolume();
+        const double dropped = sim.drift(1)->totalVolume();
+        sim.removeWindow(1);
+        sim.setWindows({});
+        run(sim, 10);
+        const double upperGain = sim.ground(1)->totalVolume() - upperBefore, lowerGain = sim.ground(0)->totalVolume() - lowerBefore;
+        QVERIFY2(upperGain > dropped * 0.5 && lowerGain < upperGain * 0.2,
+                 qPrintable(QStringLiteral("dropped %1: upper +%2, lower +%3").arg(dropped).arg(upperGain).arg(lowerGain)));
+    }
     void windowOnAnotherDesktopKeepsItsDrift()
     {
         Simulation sim(15);

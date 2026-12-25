@@ -1,12 +1,17 @@
 #!/bin/sh
 # Runs the window-source integration tests in the dev container, never against the host desktop.
-#   tests/sources/container.sh [x11|sway|kwin|gnome|all]   (default: all)
+#   tests/sources/container.sh [x11|sway|kwin|gnome|hyprland|all]   (default: all)
 # Image: snowfall-dev:debian13-b (built from tests/sources/dev-image.Dockerfile on top of snowfall-dev:debian13 when
-# missing). Build directory: build-sources-ct in the source tree.
+# missing). Build directory: build-sources-ct in the source tree. Hyprland needs its own image and a QEMU guest:
+# tests/vm/hyprland.sh sources (build directory build-hypr).
 set -eu
 root=$(cd "$(dirname "$0")/../.." && pwd)
 image=${SNOWFALL_DEV_IMAGE:-snowfall-dev:debian13-b}
 which=${1:-all}
+if [ "$which" = hyprland ]; then
+    echo "== hyprland"
+    exec "$root/tests/vm/hyprland.sh" sources
+fi
 if ! docker image inspect "$image" >/dev/null 2>&1; then
     docker build -t "$image" -f "$root/tests/sources/dev-image.Dockerfile" "$root/tests/sources" >/dev/null
 fi
@@ -27,4 +32,8 @@ for t in x11 sway kwin gnome; do
         run "timeout 120 sh tests/sources/$t.sh" || status=1
     fi
 done
+if [ "$which" = all ]; then
+    echo "== hyprland"
+    "$root/tests/vm/hyprland.sh" sources || status=1
+fi
 exit $status

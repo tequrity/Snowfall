@@ -48,5 +48,20 @@ if [ -n "${RECORD_FIXTURES:-}" ]; then
     swaymsg -t get_outputs -r > tests/sources/fixtures/sway-outputs.json
     ok "fixtures recorded"
 fi
+# Mixed scales and offsets: a 150 % output left of the origin and lower, a 125 % one stacked below HEADLESS-1.
+swaymsg workspace 1 >/dev/null
+swaymsg create_output >/dev/null
+wait_for 5 sh -c 'swaymsg -t get_outputs | grep -q HEADLESS-2'
+swaymsg -- output HEADLESS-2 resolution 1920x1080 position -1280 200 scale 1.5 >/dev/null
+swaymsg create_output >/dev/null
+wait_for 5 sh -c 'swaymsg -t get_outputs | grep -q HEADLESS-3'
+swaymsg output HEADLESS-3 resolution 1280x800 position 128 800 scale 1.25 >/dev/null
+sleep 0.3
+multi=$XDG_RUNTIME_DIR/multi.json
+SNOWFALL_WINDOW_SOURCE=sway "$DUMP" --wait 300 > "$multi" 2>/dev/null
+check "three outputs in logical pixels: 1280x800, 150 % 1920x1080 at (-1280, 200) = 1280x720, 125 % 1280x800 below = 1024x640" \
+    "sorted([s[k] for k in 'xywh'] for s in d['screens']) == [[-1280, 200, 1280, 720], [0, 0, 1280, 800], [128, 800, 1024, 640]]" "$multi"
+check "each output's available area is its own rectangle (only HEADLESS-1 has the 30 px bottom gap)" \
+    "sorted([s['available'][k] for k in 'xywh'] for s in d['screens']) == [[-1280, 200, 1280, 720], [0, 0, 1280, 770], [128, 800, 1024, 640]]" "$multi"
 swaymsg exit >/dev/null 2>&1
 finish
