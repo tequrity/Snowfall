@@ -111,20 +111,29 @@ so the normal `snowfall` id is used again; the `snowfall_live` files can then be
 
 ## Updates
 
-`src/app/updater.*`. Once a day (setting `CheckUpdates`, time of the last check in `LastUpdateCheck`) the settings
-window — and on Windows the tray, every 6 h, with a one-time message per version (`NotifiedVersion`) — asks
-`https://api.github.com/repos/tequrity/Snowfall/releases/latest` (drafts and pre-releases are never offered).
-**Update to …** downloads `SHA256SUMS` and the package for this install kind into the temp folder, refuses on a
-checksum mismatch, then:
+`src/app/updater.*` (design notes: `docs/dev/updates.md`). Once a day (setting `CheckUpdates`, time of the last check
+in `LastUpdateCheck`) the settings window — and on Windows the tray, every 6 h, with a one-time message per version
+(`NotifiedVersion`) — asks `https://api.github.com/repos/tequrity/Snowfall/releases/latest` (drafts and
+pre-releases are never offered). **Update to …** is offered only when the release has the package for this system,
+`SHA256SUMS` and a valid `SHA256SUMS.sig` (Ed25519, `docs/dev/release-signing.md`); it downloads them again and
+refuses on a checksum **or** signature mismatch, then:
 
 | Install kind | How it is detected | Update |
 |---|---|---|
 | Windows installer | no `portable` file next to the exe | runs `Snowfall-X.Y.Z-windows-setup.exe /SILENT` (it stops, replaces and restarts Snowfall) |
-| Linux `.deb` | program in `/usr/` | `pkexec apt-get install -y ./snowfall_X.Y.Z_amd64.deb`, then `snowfall restart` |
-| AppImage, Windows portable, dev build | `$APPIMAGE` / `portable` file / anything else | opens the release page |
+| Debian 13 / Ubuntu `.deb` | program in `/usr/`, owned by dpkg | `pkexec apt-get install -y <deb>`, then `snowfall restart` |
+| Fedora `.rpm` | owned by rpm, `ID=fedora` | `pkexec dnf install -y <rpm>`, then restart |
+| openSUSE Tumbleweed `.rpm` | owned by rpm, `ID=opensuse-tumbleweed` | `pkexec zypper --non-interactive install --allow-unsigned-rpm <rpm>`, then restart |
+| Arch `.pkg.tar.zst` | owned by pacman, `ID`/`ID_LIKE` `arch` (not Manjaro) | `pkexec pacman -U --noconfirm <pkg>`, then restart |
+| AppImage | `$APPIMAGE`, file and folder writable | replaces the file (new name if the old one carried the version), re-runs `install-user --yes` if it had been done, restarts the effect |
+| Windows portable, other distributions, read-only AppImage, dev build | `portable` file / no exact package / anything else | opens the release page; the status line says why |
 
-So every release must carry `SHA256SUMS` next to the packages (see *Release*); `SNOWFALL_UPDATE_URL` points the
-check elsewhere (tests use a local server).
+**Install updates automatically when no password is needed** (`AutoInstallUpdates`, off by default): after the daily
+check the Windows installer version and the AppImage update by themselves and say "Snowfall updated to X.Y.Z";
+system packages are only announced, because pkexec always asks for the password.
+
+So every release must carry `SHA256SUMS` and `SHA256SUMS.sig` next to the packages (see *Release*);
+`SNOWFALL_UPDATE_URL` points the check elsewhere and `SNOWFALL_OS_RELEASE` replaces `/etc/os-release` (tests).
 
 ## Translations
 
@@ -236,12 +245,13 @@ it takes about 30 min. Watch it: `gh run watch -R tequrity/Snowfall $(gh run lis
 release.yml --limit 1 --json databaseId --jq '.[0].databaseId')`. Then:
 
 ```bash
-./snowfall.sh release-files ci   # builds/release-X.Y.Z/: the packages from that run, SHA256SUMS (+ signature), RELEASE_NOTES.md
+./snowfall.sh release-files ci   # builds/release-X.Y.Z/: the packages from that run, SHA256SUMS, SHA256SUMS.sig, RELEASE_NOTES.md
 ```
 
 Expected: `==> Готово: …/builds/release-X.Y.Z` and the file list. It refuses when the run was built from another
 commit than the tag. (`./snowfall.sh release-files` without `ci` takes the same files from `builds/`, after
-`build all`.)
+`build all`.) It needs the signing key in `secrets/release-signing-ed25519.pem` and stops without it
+(`docs/dev/release-signing.md`).
 
 Then publish with the GitHub CLI:
 
@@ -255,5 +265,5 @@ or on GitHub: **Releases → Draft a new release** → tag `vX.Y.Z` → title `S
 `RELEASE_NOTES.md` → attach every file from `builds/release-X.Y.Z/` except `RELEASE_NOTES.md` → **Publish release**.
 
 The in-app updater only sees published, non-pre-release releases, and installs a package only when
-`SHA256SUMS` has its sum. AUR: see [dev/packaging.md](dev/packaging.md#release). Windows code signing (when set
+`SHA256SUMS.sig` is valid and `SHA256SUMS` has the package's sum. AUR: see [dev/packaging.md](dev/packaging.md#release). Windows code signing (when set
 up): [dev/code-signing.md](dev/code-signing.md).

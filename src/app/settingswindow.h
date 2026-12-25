@@ -64,6 +64,7 @@ private:
     void syncFormFromSettings();
     void toggleEffect();
     void offerUserInstall();
+    void installGnomeExtension();
 
     Settings m_settings;
     std::unique_ptr<SnowBackend> m_backend = createBackend();
@@ -73,6 +74,11 @@ private:
     QPushButton *m_toggle = nullptr;
     QLabel *m_state = nullptr;
     QLabel *m_version = nullptr;
+    QLabel *m_engine = nullptr;
+    QFrame *m_gnomeBanner = nullptr;  // Linux overlay on GNOME: the Shell extension that tells where windows are
+    QLabel *m_gnomeText = nullptr;
+    QPushButton *m_gnomeButton = nullptr;      // Linux: which engine draws the snow
+    QCheckBox *m_autostart = nullptr; // Linux overlay engine: start the background process at login
     QFrame *m_banner = nullptr;
     QLabel *m_bannerText = nullptr;
     QPushButton *m_bannerButton = nullptr;
@@ -82,6 +88,9 @@ private:
     QComboBox *m_theme = nullptr;
     QComboBox *m_language = nullptr;
     QCheckBox *m_autoUpdate = nullptr;
+    QCheckBox *m_autoInstall = nullptr;
+    bool m_automaticCheck = false; // the running check is the daily one (may install by itself)
+    bool m_autoInstalling = false;
     QPushButton *m_checkUpdate = nullptr;
     QPushButton *m_installUpdate = nullptr;
     QLabel *m_updateState = nullptr;

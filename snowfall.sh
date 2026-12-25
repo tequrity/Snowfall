@@ -2,7 +2,7 @@
 # Snowfall — build, test and package script. Run without arguments for a menu, `./snowfall.sh help` for the list.
 set -euo pipefail
 
-ROOT=$(cd "$(dirname "$0")" && pwd)
+ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # Overridable so the same script builds inside the package containers (packaging/ci/, `build distros`).
 BUILD="${SNOWFALL_BUILD_DIR:-$ROOT/build}"
 OUT="${SNOWFALL_OUT_DIR:-$ROOT/builds}"
@@ -40,8 +40,9 @@ usage() {
                                           windows — інсталятор .exe і портативний .zip (у віртуальній Windows),
                                           all — усе
   ./snowfall.sh dev                       вкладений KWin у вікні з ефектом із build/ + вікно налаштувань
-  ./snowfall.sh test [--nested|windows|packages [назва…]]
+  ./snowfall.sh test [--nested|--overlay|windows|packages [назва…]]
                                           юніт-тести; --nested — ще й смоук-тест у вкладеному KWin;
+                                          --overlay [x11|sway|kwin] — рушій-оверлей у контейнері (Docker);
                                           windows — збірка, тести й перевірка інсталятора у віртуальній Windows;
                                           packages — встановлення пакетів із builds/ у чистих контейнерах
   ./snowfall.sh screenshots               перезняти скріни для README і посібника (docs/guides/img, англійською)
@@ -77,24 +78,20 @@ kwin_built_for() {
   grep -oP 'KWIN_PLUGIN_VERSION_STRING "\K[^"]+' /usr/include/kwin/config-kwin.h
 }
 
-next_patch() { awk -F. '{printf "%d.%d.%d", $1, $2, $3+1}' <<<"$1"; }
 
 build_deb() {
   say "Пакет .deb"
-  local st="$BUILD/deb-root" arch upstream epoch suffix deb relation=""
+  local st="$BUILD/deb-root" arch upstream suffix deb relation=""
   stage "$st"
   arch=$(dpkg --print-architecture)
   # Debian keeps the plain name the 1.4.x updater looks for; Ubuntu packages carry the release.
   suffix=$(. /etc/os-release; [[ $ID == ubuntu ]] && echo "_ubuntu$VERSION_ID" || true)
   deb="$OUT/snowfall_${VERSION}${suffix}_${arch}.deb"
   upstream=$(kwin_built_for "$st")
-  if [[ -n $upstream ]]; then
-    # The effect is bound to the exact KWin plugin ABI it was built against. Breaks, not Depends: KWin is not
-    # pulled onto other desktops, and on Plasma apt keeps KWin and the effect matching (without a matching KWin
-    # the app falls back to its overlay engine).
-    epoch=$(dpkg-query -W -f='${Version}' kwin-dev | sed -n 's/^\([0-9]*\):.*/\1:/p')
-    relation="Breaks: kwin-wayland (<< ${epoch}${upstream}), kwin-wayland (>= ${epoch}$(next_patch "$upstream")~)"
-  fi
+  # The effect loads only into the exact KWin it was built for. No Depends/Breaks on KWin: the package must install
+  # on any desktop and never hold back a KWin update; when KWin is absent or does not match, the app uses its overlay
+  # engine. Enhances only tells apt (and people) what the effect is for.
+  [[ -z $upstream ]] || relation="Enhances: kwin-wayland"
   mkdir -p "$st/DEBIAN" "$st/usr/share/doc/snowfall"
   cp "$ROOT/CHANGELOG.md" "$st/usr/share/doc/snowfall/"
   # Library dependencies of everything except the effect: KWin brings the libraries the effect needs when it loads
@@ -179,8 +176,8 @@ EOF
 
 # --- Packages for other distributions, built in containers (packaging/ci/) -------------------------------------
 # name|builder (packaging/ci/<builder>.Dockerfile)|base image|package kind|KWin effect (ON/OFF)
-# The effect is pinned to the KWin it was built against on fixed releases; rolling ones (Arch, Tumbleweed) get no
-# pin. OFF: the effect does not compile against that KWin (as of 2026-12 it builds only against KWin 6.3, Debian 13;
+# No package pins KWin (the app falls back to its overlay engine when KWin is absent or does not match the effect).
+# OFF: the effect does not compile against that KWin (as of 2026-12 it builds only against KWin 6.3, Debian 13;
 # KWin 6.6+ changed the effect API), the package carries the overlay engine only. Flip to ON once it compiles.
 DISTROS=(
   "debian13|debian|debian:13|deb|ON"
@@ -266,7 +263,6 @@ build_rpm() {
   dist=$(. /etc/os-release; case $ID in fedora) echo ".fc$VERSION_ID" ;; opensuse-tumbleweed) echo .tw ;; *) echo ".$ID${VERSION_ID//./}" ;; esac)
   if [[ ${SNOWFALL_EFFECT:-ON} == ON ]]; then
     kwin=$(grep -oP 'KWIN_PLUGIN_VERSION_STRING "\K[^"]+' /usr/include/kwin/config-kwin.h)
-    [[ $dist == .tw ]] || args+=(--define "kwin_pin $kwin" --define "kwin_next $(next_patch "$kwin")")
   else
     args+=(--without effect)
   fi
@@ -435,6 +431,12 @@ cmd_build() {
 cmd_test() {
   if [[ ${1:-} == windows ]]; then build_windows e2e; return; fi
   if [[ ${1:-} == packages ]]; then shift; cmd_test_packages "$@"; return; fi
+  if [[ ${1:-} == --overlay ]]; then
+    shift
+    say "Рушій-оверлей: наскрізні тести в контейнері (Xvfb + xfwm4, безголовий Sway, KWin --virtual)"
+    "$ROOT/tests/overlay/run.sh" "$@" || die "тести рушія-оверлею не пройшли"
+    return
+  fi
   compile
   say "Юніт-тести"
   (cd "$BUILD" && ctest --output-on-failure)
@@ -488,8 +490,36 @@ cmd_release() {
   say "Версія $v. Заповніть розділ у CHANGELOG.md."
 }
 
+# Signs <dir>/SHA256SUMS with the offline release key: <dir>/SHA256SUMS.sig = base64 (one line) of the raw Ed25519
+# signature (RFC 8032) over the exact bytes of SHA256SUMS. The app installs a package only if this verifies with a key
+# built into it (src/app/releasesignature.cpp). Key handling: docs/dev/release-signing.md.
+# SNOWFALL_SIGNING_KEY points to another key (tests: a throwaway key; it is then not checked against the app's list).
+sign_release_sums() {
+  local dir=${1:?каталог із SHA256SUMS} key=${SNOWFALL_SIGNING_KEY:-$ROOT/secrets/release-signing-ed25519.pem} pub raw
+  [[ -f "$dir/SHA256SUMS" ]] || die "нема $dir/SHA256SUMS"
+  [[ -f $key ]] || die "нема ключа підпису $key — відновіть його з офлайн-копії (docs/dev/release-signing.md); без підпису застосунок не встановить оновлення"
+  command -v openssl >/dev/null || die "потрібен openssl"
+  openssl pkeyutl -sign -rawin -inkey "$key" -in "$dir/SHA256SUMS" | base64 -w0 > "$dir/SHA256SUMS.sig" \
+    || die "не вдалося підписати SHA256SUMS"
+  [[ $(base64 -d "$dir/SHA256SUMS.sig" | wc -c) -eq 64 ]] || die "підпис має бути 64 байти"
+  pub=$(mktemp); raw=$(mktemp)
+  openssl pkey -in "$key" -pubout -out "$pub" 2>/dev/null || { rm -f "$pub" "$raw"; die "не вдалося отримати відкритий ключ із $key"; }
+  base64 -d "$dir/SHA256SUMS.sig" > "$raw"
+  if ! openssl pkeyutl -verify -rawin -pubin -inkey "$pub" -in "$dir/SHA256SUMS" -sigfile "$raw" >/dev/null 2>&1; then
+    rm -f "$pub" "$raw" "$dir/SHA256SUMS.sig"; die "підпис SHA256SUMS не перевіряється"
+  fi
+  if [[ -z ${SNOWFALL_SIGNING_KEY:-} ]]; then
+    local b64
+    b64=$(openssl pkey -in "$pub" -pubin -outform DER 2>/dev/null | tail -c 32 | base64 -w0)
+    grep -qF "\"$b64\"" "$ROOT/src/app/releasesignature.cpp" \
+      || { rm -f "$pub" "$raw" "$dir/SHA256SUMS.sig"; die "ключ $b64 не входить до довірених у src/app/releasesignature.cpp"; }
+  fi
+  rm -f "$pub" "$raw"
+  say "Підписано: $dir/SHA256SUMS.sig"
+}
+
 # Everything a GitHub release needs, in builds/release-<version>/: every package, SHA256SUMS (the in-app updater
-# refuses packages without a matching sum), its signature when sign_release_sums is defined, and the release notes
+# refuses packages without a matching sum), its signature SHA256SUMS.sig (sign_release_sums, offline key), and the release notes
 # taken from CHANGELOG.md. `release-files ci [run id]` takes the packages from the release workflow run of the tag
 # v<version> on GitHub (`gh` logged in) instead of builds/.
 release_packages() {
@@ -536,7 +566,7 @@ cmd_release_files() {
     for f in "${files[@]}"; do cp "$ROOT/builds/$f" "$out/"; done
   fi
   (cd "$out" && sha256sum "${files[@]}" > SHA256SUMS)
-  declare -F sign_release_sums >/dev/null && sign_release_sums "$out"
+  sign_release_sums "$out"
   awk -v v="$v" '$0 ~ "^## \\[" v "\\]" {on=1; next} on && /^## / {exit} on' "$ROOT/CHANGELOG.md" > "$out/changes.md"
   [[ -s "$out/changes.md" ]] || die "у CHANGELOG.md немає розділу [$v]"
   { sed "s/@VERSION@/$v/g" "$ROOT/packaging/release-notes-head.md"; echo; echo "## What's new"; cat "$out/changes.md"; } > "$out/RELEASE_NOTES.md"
@@ -581,4 +611,5 @@ main() {
   esac
 }
 
-main "$@"
+# Sourced (tests/package/sign-roundtrip.sh uses sign_release_sums): define the functions only.
+[[ ${BASH_SOURCE[0]} != "$0" ]] || main "$@"

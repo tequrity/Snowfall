@@ -7,7 +7,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       build-essential cmake ninja-build git ca-certificates curl file pkg-config p7zip-full xz-utils dbus patchelf \
       libgl-dev libegl-dev libopengl-dev libglx-dev libfontconfig1-dev libfreetype-dev \
       libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev libwayland-bin wayland-protocols \
-      libx11-dev libx11-xcb-dev libxcb1-dev libxcb-ewmh-dev libxcb-icccm4-dev libxcb-shape0-dev libxcb-xfixes0-dev \
+      libx11-dev libx11-xcb-dev libxcb1-dev libxcb-ewmh-dev libxcb-icccm4-dev libxcb-shape0-dev libxcb-xfixes0-dev libxcb-randr0-dev \
       libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 \
       libxcb-xfixes0 libxcb-xinerama0 libxcb-xkb1 libxcb-sync1 libxcb-shm0 libxcb-util1 \
       libdbus-1-3 libglib2.0-0t64 libssl3t64 libdrm2 desktop-file-utils squashfs-tools \

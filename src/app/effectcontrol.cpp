@@ -162,11 +162,11 @@ QString EffectControl::stats() const
     return reply.isValid() ? reply.value() : QString();
 }
 
-#ifndef Q_OS_WIN
-std::unique_ptr<SnowBackend> createBackend()
+bool EffectControl::isSupported() const
 {
-    return std::make_unique<EffectControl>();
+    auto iface = effects();
+    QDBusReply<bool> reply = iface.call(QStringLiteral("isEffectSupported"), effectId());
+    return reply.isValid() && reply.value();
 }
-#endif
 
 } // namespace Snowfall

@@ -5,7 +5,10 @@
 
 #include "settingsfile.h"
 #ifndef Q_OS_WIN
+#include "autostart.h"
+#include "gnomesource.h"
 #include "userinstall.h"
+#include <QStandardPaths>
 #endif
 
 #include <QApplication>
@@ -197,6 +200,20 @@ SettingsWindow::SettingsWindow(QWidget *parent)
     bl->addWidget(m_bannerButton);
     m_banner->hide();
     col->addWidget(m_banner);
+#ifndef Q_OS_WIN
+    m_gnomeBanner = new QFrame;
+    m_gnomeBanner->setObjectName(QStringLiteral("gnomeBanner"));
+    m_gnomeBanner->setFrameShape(QFrame::StyledPanel);
+    auto *gl = new QHBoxLayout(m_gnomeBanner);
+    m_gnomeText = new QLabel;
+    m_gnomeText->setWordWrap(true);
+    m_gnomeButton = new QPushButton(I18n::tr("Install the extension"));
+    connect(m_gnomeButton, &QPushButton::clicked, this, &SettingsWindow::installGnomeExtension);
+    gl->addWidget(m_gnomeText, 1);
+    gl->addWidget(m_gnomeButton);
+    m_gnomeBanner->hide();
+    col->addWidget(m_gnomeBanner);
+#endif
 
     auto *scroll = new QScrollArea;
     scroll->setWidgetResizable(true);
@@ -317,17 +334,50 @@ SettingsWindow::SettingsWindow(QWidget *parent)
         m_language->setCurrentIndex(m_language->findData(int(m_settings.language)));
     });
     look->addRow(I18n::tr("Language"), m_language);
+#ifndef Q_OS_WIN
+    // The overlay engine is a background process: offer to start it at login (the KWin effect starts with KWin).
+    m_autostart = new QCheckBox(I18n::tr("Start Snowfall at login"));
+    m_autostart->setObjectName(QStringLiteral("autostart"));
+    m_autostart->setChecked(Autostart::isEnabled());
+    connect(m_autostart, &QCheckBox::toggled, this, [](bool on) {
+        Autostart::setEnabled(on);
+    });
+    look->addRow(QString(), m_autostart);
+    look->setRowVisible(m_autostart, m_control.engineInfo().engine == QLatin1String("overlay"));
+#endif
 
     QFormLayout *updates = group_(I18n::tr("Updates"));
+    m_updater = new Updater(this);
+    const InstallKind installKind = m_updater->installKind();
     m_autoUpdate = new QCheckBox(I18n::tr("Check for new versions once a day (asks GitHub)"));
-    connect(m_autoUpdate, &QCheckBox::toggled, this, [this](bool on) {
+    m_autoInstall = new QCheckBox(I18n::tr("Install updates automatically when no password is needed"));
+    m_autoInstall->setObjectName(QStringLiteral("autoInstall"));
+    if (installKind == InstallKind::WindowsPortable) {
+        m_autoInstall->setToolTip(I18n::tr("The portable version cannot replace its own folder while it runs: new versions are only announced."));
+    } else if (!Update::installsWithoutPassword(installKind)) {
+        m_autoInstall->setToolTip(I18n::tr("Installing a system package always asks for your password, so new versions are only announced."));
+    }
+    auto syncAutoInstall = [this, installKind] {
+        m_autoInstall->setEnabled(m_settings.checkUpdates && Update::installsWithoutPassword(installKind));
+    };
+    connect(m_autoUpdate, &QCheckBox::toggled, this, [this, syncAutoInstall](bool on) {
         m_settings.checkUpdates = on;
+        syncAutoInstall();
         scheduleSave();
     });
-    m_syncers.push_back([this] {
+    connect(m_autoInstall, &QCheckBox::toggled, this, [this](bool on) {
+        if (!m_syncing) {
+            m_settings.autoInstallUpdates = on;
+            scheduleSave();
+        }
+    });
+    m_syncers.push_back([this, syncAutoInstall] {
         m_autoUpdate->setChecked(m_settings.checkUpdates);
+        m_autoInstall->setChecked(m_settings.autoInstallUpdates);
+        syncAutoInstall();
     });
     updates->addRow(QString(), m_autoUpdate);
+    updates->addRow(QString(), m_autoInstall);
     auto *updateRow = new QHBoxLayout;
     m_checkUpdate = new QPushButton(QIcon::fromTheme(QStringLiteral("view-refresh")), I18n::tr("Check for updates"));
     m_installUpdate = new QPushButton(QIcon::fromTheme(QStringLiteral("system-software-update")), QString());
@@ -340,23 +390,31 @@ SettingsWindow::SettingsWindow(QWidget *parent)
     updateRow->addWidget(m_installUpdate);
     updateRow->addWidget(m_updateState, 1);
     updates->addRow(updateRow);
-    m_updater = new Updater(this);
-    connect(m_checkUpdate, &QPushButton::clicked, this, [this] {
-        m_updateState->setText(I18n::tr("Checking…"));
-        m_updater->check();
-    });
+    connect(m_checkUpdate, &QPushButton::clicked, this, &SettingsWindow::checkForUpdates);
     connect(m_updater, &Updater::upToDate, this, [this] {
         m_updateState->setText(I18n::tr("You have the latest version."));
     });
     connect(m_updater, &Updater::failed, this, [this](const QString &error) {
+        m_autoInstalling = false;
         m_updateState->setText(error);
         m_installUpdate->setEnabled(true);
     });
     connect(m_updater, &Updater::available, this, [this](const ReleaseInfo &release) {
         m_release = release;
-        m_updateState->setText(I18n::tr("Version %1 is available.").arg(release.version));
+        QString text = I18n::tr("Version %1 is available.").arg(release.version);
+        if (!release.pageOnlyReason.isEmpty()) {
+            text += QLatin1Char(' ') + release.pageOnlyReason;
+        }
+        m_updateState->setText(text);
         m_installUpdate->setText(release.package.isValid() ? I18n::tr("Update to %1").arg(release.version) : I18n::tr("Download %1…").arg(release.version));
         m_installUpdate->show();
+        if (m_automaticCheck && Update::shouldInstallAutomatically(m_settings, m_updater->installKind(), release)) {
+            m_autoInstalling = true;
+            m_installUpdate->setEnabled(false);
+            m_updateState->setText(I18n::tr("Downloading…"));
+            m_updater->install(release, InstallMode::Automatic);
+        }
+        m_automaticCheck = false;
     });
     connect(m_updater, &Updater::progress, this, [this](int percent) {
         m_updateState->setText(I18n::tr("Downloading… %1 %").arg(percent));
@@ -374,7 +432,9 @@ SettingsWindow::SettingsWindow(QWidget *parent)
     connect(m_updater, &Updater::installed, this, [this] {
         m_control.restart(); // run the new effect now, no logging out
         m_installUpdate->hide();
-        m_updateState->setText(I18n::tr("Updated to %1. Reopen this window to see the new version.").arg(m_release.version));
+        m_updateState->setText(m_autoInstalling ? I18n::tr("Snowfall updated to %1").arg(m_release.version)
+                                                : I18n::tr("Updated to %1. Reopen this window to see the new version.").arg(m_release.version));
+        m_autoInstalling = false;
     });
     fl->addStretch(1);
 
@@ -428,6 +488,14 @@ SettingsWindow::SettingsWindow(QWidget *parent)
     m_version->setTextInteractionFlags(Qt::TextSelectableByMouse);
     m_version->setEnabled(false); // muted text
     col->addWidget(m_version);
+#ifndef Q_OS_WIN
+    m_engine = new QLabel;
+    m_engine->setObjectName(QStringLiteral("engine"));
+    m_engine->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    m_engine->setWordWrap(true);
+    m_engine->setEnabled(false); // muted text
+    col->addWidget(m_engine);
+#endif
 
     // Help side panel
     m_help = new QTextBrowser;
@@ -441,8 +509,10 @@ SettingsWindow::SettingsWindow(QWidget *parent)
 
     syncFormFromSettings();
     QTimer::singleShot(1500, this, [this] {
-        if (m_settings.checkUpdates && Update::dueForDailyCheck()) {
-            checkForUpdates();
+        if (m_settings.checkUpdates && !m_updater->isBusy() && Update::dueForDailyCheck()) {
+            m_updateState->setText(I18n::tr("Checking…"));
+            m_automaticCheck = true;
+            m_updater->check();
         }
     });
 
@@ -552,6 +622,30 @@ void SettingsWindow::refreshState()
         m_version->setEnabled(false);
     }
     m_version->setText(version);
+#ifndef Q_OS_WIN
+    const SnowBackend::EngineInfo engine = m_control.engineInfo();
+    if (engine.engine == QLatin1String("kwin-effect")) {
+        m_engine->setText(I18n::tr("Drawn by the KWin effect"));
+    } else if (!engine.surface.isEmpty()) {
+        m_engine->setText(I18n::tr("Drawn by Snowfall over the windows (%1, windows: %2)").arg(engine.surface, engine.windowSource));
+    } else {
+        m_engine->setText(I18n::tr("Drawn by Snowfall over the windows"));
+    }
+    // GNOME tells no program where the windows are; Snowfall's small Shell extension does. Offered until it works.
+    const bool gnome = qEnvironmentVariable("XDG_CURRENT_DESKTOP").contains(QLatin1String("GNOME"), Qt::CaseInsensitive);
+    const bool sourceKnown = !engine.windowSource.isEmpty() && engine.windowSource != QLatin1String("detecting");
+    if (engine.engine == QLatin1String("overlay") && gnome && sourceKnown && engine.windowSource != QLatin1String("gnome")) {
+        const QString dataHome = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
+        const bool installed = QFile::exists(dataHome + QStringLiteral("/gnome-shell/extensions/%1/metadata.json")
+                                                 .arg(QString::fromLatin1(Linux::GnomeExtensionUuid)));
+        m_gnomeText->setText(installed ? I18n::tr("The GNOME Shell extension is installed. Log out and back in once — then snow piles up on windows too.")
+                                       : I18n::tr("Snow lies only on the ground: GNOME does not tell other programs where windows are. A small GNOME Shell extension from Snowfall does."));
+        m_gnomeButton->setVisible(!installed);
+        m_gnomeBanner->show();
+    } else {
+        m_gnomeBanner->hide();
+    }
+#endif
 
 #ifdef Q_OS_WIN
     m_banner->hide(); // the snow engine is part of the program: nothing to install separately
@@ -584,6 +678,19 @@ void SettingsWindow::toggleEffect()
     refreshState();
 }
 
+void SettingsWindow::installGnomeExtension()
+{
+#ifndef Q_OS_WIN
+    QString error;
+    if (!Linux::installGnomeExtensionForUser(&error)) {
+        QMessageBox::warning(this, windowTitle(), error);
+    } else {
+        QMessageBox::information(this, windowTitle(), I18n::tr("Done. Log out and back in once — then snow piles up on windows too."));
+    }
+#endif
+    refreshState();
+}
+
 void SettingsWindow::offerUserInstall()
 {
 #ifndef Q_OS_WIN
@@ -609,6 +716,7 @@ void SettingsWindow::offerUserInstall()
 
 void SettingsWindow::checkForUpdates()
 {
+    m_automaticCheck = false;
     m_updateState->setText(I18n::tr("Checking…"));
     m_updater->check();
 }

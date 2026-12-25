@@ -1,5 +1,6 @@
 # build output
 build/
+build-*/
 builds/
 # editor files
 .idea/
@@ -9,3 +10,5 @@ builds/
 .env
 secrets/
 *.local
+# container / extra build trees
+build-*/

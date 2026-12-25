@@ -3,7 +3,7 @@
 import os
 import sys
 
-os.environ["GDK_BACKEND"] = "wayland"
+os.environ.setdefault("GDK_BACKEND", "wayland")  # the overlay tests run it on X11 too
 import gi  # noqa: E402
 
 gi.require_version("Gtk", "3.0")

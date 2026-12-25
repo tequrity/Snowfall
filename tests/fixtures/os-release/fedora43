@@ -1,0 +1,5 @@
+NAME="Fedora Linux"
+VERSION="43 (KDE Plasma Desktop Edition)"
+ID=fedora
+VERSION_ID=43
+VARIANT_ID=kde

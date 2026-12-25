@@ -41,6 +41,21 @@ static QString newestImplementation()
     return best;
 }
 
+// Whether the newest implementation can be loaded into this KWin (built for its effect API). Asked through
+// isSupported(), so `isEffectSupported` over D-Bus tells the `snowfall` program whether to rely on the effect or to
+// draw the snow itself. The library stays loaded (createEffect would load it anyway).
+static bool implementationLoads(const QString &path)
+{
+    void *handle = dlopen(QFile::encodeName(path).constData(), RTLD_NOW | RTLD_LOCAL);
+    if (!handle) {
+        qWarning() << "snowfall: cannot load" << path << dlerror();
+        return false;
+    }
+    using ApiFn = int (*)();
+    auto api = reinterpret_cast<ApiFn>(dlsym(handle, "snowfall_effect_api_version"));
+    return api && dlsym(handle, "snowfall_create_effect") && api() == KWIN_EFFECT_API_VERSION;
+}
+
 class SnowfallLoaderFactory : public KWin::EffectPluginFactory
 {
     Q_OBJECT
@@ -50,7 +65,8 @@ class SnowfallLoaderFactory : public KWin::EffectPluginFactory
 public:
     bool isSupported() const override
     {
-        return KWin::effects->isOpenGLCompositing() && !newestImplementation().isEmpty();
+        const QString path = newestImplementation();
+        return KWin::effects->isOpenGLCompositing() && !path.isEmpty() && implementationLoads(path);
     }
 
     KWin::Effect *createEffect() const override

@@ -53,6 +53,12 @@ have() { printf '%s\n' "${list[@]}" | grep -qx "$1"; }
 have /usr/bin/snowfall || fail "/usr/bin/snowfall not in the package"
 have /usr/share/applications/org.tequrity.snowfall.desktop && ok "desktop file"
 have /usr/share/plasma/plasmoids/org.tequrity.snowfall/metadata.json && ok "panel widget"
+have /usr/share/snowfall/kwin-windows.js || fail "KWin window script missing (share/snowfall/kwin-windows.js)"
+ok "KWin window script"
+have /usr/share/gnome-shell/extensions/snowfall@tequrity.github.io/metadata.json || fail "GNOME Shell extension missing"
+ok "GNOME Shell extension"
+if printf '%s\n' "${list[@]}" | grep -q '^/etc/xdg/autostart/'; then fail "system-wide autostart entry (must be per user)"; fi
+ok "no system-wide autostart"
 if printf '%s\n' "${list[@]}" | grep -q '/kwin/effects/plugins/snowfall\.so$'; then
   have "$plugins/kwin/effects/plugins/snowfall.so" || fail "effect outside the system Qt plugin dir $plugins"
   ok "KWin effect in $plugins"

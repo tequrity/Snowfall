@@ -1,6 +1,6 @@
 // What the settings window, the CLI and the tray/panel button need from "the thing that draws the snow".
-// Linux: the KWin effect over D-Bus (EffectControl). Windows: the overlay engine in the tray process
-// (in-process, or reached over a local socket from the CLI).
+// Linux on Plasma with the effect: the KWin effect over D-Bus (EffectControl). Windows and other Linux desktops: the
+// overlay engine in the tray process / `snowfall daemon` (in-process, or reached over a local socket from the CLI).
 #pragma once
 
 #include "i18n.h"
@@ -15,6 +15,13 @@ namespace Snowfall
 class SnowBackend
 {
 public:
+    /// What draws the snow (for `snowfall status --json`, the settings window and bug reports).
+    struct EngineInfo {
+        QString engine;       // "kwin-effect" | "overlay"; empty = not told (Windows)
+        QString surface;      // overlay: "layershell" | "x11"; KWin: "kwin"; empty while not running
+        QString windowSource; // overlay: "kwin", "sway", "hyprland", "gnome", "x11", "none"; KWin: "kwin"
+    };
+
     virtual ~SnowBackend() = default;
 
     /// The snow engine is installed / reachable at all.
@@ -39,6 +46,10 @@ public:
     virtual bool supportsBehindWindows() const
     {
         return true;
+    }
+    virtual EngineInfo engineInfo() const
+    {
+        return {};
     }
     /// What to tell the person when the engine cannot be found.
     virtual QString unavailableText() const

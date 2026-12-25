@@ -1,10 +1,7 @@
 # Snowfall for Fedora and openSUSE. Built by `./snowfall.sh build distros` (packaging/ci/{fedora,tumbleweed}.Dockerfile):
-#   rpmbuild -bb --define "snowfall_version X.Y.Z" --define "snowfall_dist .fc45" [--define "kwin_pin 6.5.4"] \
-#            [--without effect] snowfall.spec
-# kwin_pin: the upstream KWin version the effect is built against, pinned through kwin-libs (every KWin install has
-# it). Set on releases with a fixed KWin (Fedora),
-# never on rolling ones (Tumbleweed): there a pin would block system updates, and when KWin moves on the app uses
-# its overlay engine until the package is rebuilt.
+#   rpmbuild -bb --define "snowfall_version X.Y.Z" --define "snowfall_dist .fc45" [--without effect] snowfall.spec
+# No KWin pin and no KWin dependency: the package installs on any desktop; the effect loads only into the KWin it was
+# built for, otherwise the app uses its overlay engine.
 %bcond_without effect
 %global debug_package %{nil}
 # No %changelog here (CHANGELOG.md is the history): take the build time instead of a changelog date.
@@ -39,14 +36,18 @@ BuildRequires:  cmake(Qt6Network)
 BuildRequires:  cmake(Qt6Test)
 BuildRequires:  cmake(Qt6LinguistTools)
 BuildRequires:  cmake(KF6Config)
+BuildRequires:  cmake(Qt6Qml)
+BuildRequires:  cmake(LayerShellQt)
+BuildRequires:  pkgconfig(xcb)
+BuildRequires:  pkgconfig(xcb-randr)
+BuildRequires:  pkgconfig(wayland-client)
 %if %{with effect}
 BuildRequires:  cmake(KF6CoreAddons)
 BuildRequires:  cmake(KWin)
 %endif
 
-%if 0%{?kwin_pin:1}
-Conflicts:      kwin-libs < %{kwin_pin}
-Conflicts:      kwin-libs >= %{kwin_next}
+%if %{with effect}
+Enhances:       kwin-libs
 %endif
 Suggests:       plasma-workspace
 

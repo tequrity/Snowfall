@@ -1,0 +1,14 @@
+{
+    "address": "0x5581a5c01230",
+    "mapped": true,
+    "hidden": false,
+    "at": [800, 300],
+    "size": [900, 600],
+    "workspace": {"id": 1, "name": "1"},
+    "floating": true,
+    "monitor": 0,
+    "class": "org.gnome.Calculator",
+    "title": "calculator",
+    "fullscreen": 0,
+    "focusHistoryID": 0
+}

@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# Overlay engine on native Wayland with wlr-layer-shell: headless Sway (pixman renderer, no GPU, no input devices).
+# Runs inside the dev container on a private D-Bus (tests/overlay/run.sh).
+# Usage: tests/overlay/sway.sh <build-dir> <work-dir>
+TEST_NAME="sway (headless, layer shell)"
+source "$(dirname "$0")/common.sh"
+unset DISPLAY WAYLAND_DISPLAY SWAYSOCK
+export WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=${WLR_RENDERER:-pixman} XDG_CURRENT_DESKTOP=sway
+cat > "$WORK/sway.conf" <<CFG
+xwayland disable
+output HEADLESS-1 resolution 1280x800 position 0 0 bg #203040 solid_color
+default_border normal
+for_window [title="^target$"] floating enable, resize set 560 360, move position 600 220
+CFG
+
+sway -c "$WORK/sway.conf" >"$WORK/sway.log" 2>&1 &
+SWAY=$!
+trap 'kill $SWAY 2>/dev/null' EXIT
+wait_for 15 sh -c 'ls "$XDG_RUNTIME_DIR"/wayland-* >/dev/null 2>&1 && ls "$XDG_RUNTIME_DIR"/sway-ipc.* >/dev/null 2>&1' \
+  || { fail "sway did not start: $(tail -5 "$WORK/sway.log")"; finish; }
+export WAYLAND_DISPLAY=$(basename "$(ls "$XDG_RUNTIME_DIR"/wayland-? | head -1)")
+export SWAYSOCK=$(ls "$XDG_RUNTIME_DIR"/sway-ipc.* | head -1)
+ok "headless sway is up ($WAYLAND_DISPLAY)"
+
+grim "$WORK/before.png" 2>/dev/null
+[[ $(status_field engine) == overlay ]] && ok "engine chosen: overlay" || fail "engine is not overlay: $("$SF" status --json)"
+"$SF" on 2>"$WORK/on.log" || { fail "snowfall on: $(cat "$WORK/on.log")"; finish; }
+ok "snowfall on started the daemon"
+[[ $(status_field surface) == layershell ]] && ok "surface: layershell" || fail "surface is not layershell: $("$SF" status --json)"
+SOURCE=$(source_name)
+[[ $SOURCE == sway ]] && ok "window source: sway" || fail "window source is $SOURCE, not sway: $(field 'd["windowSourceLog"]')"
+foot --title target >/dev/null 2>&1 &
+sleep 12
+stats > "$WORK/stats-1.json"
+G1=$(field 'd["groundVolume"]')
+sleep 6
+G2=$(field 'd["groundVolume"]')
+check "${G1:-0} > 0 and ${G2:-0} > ${G1:-0}" && ok "ground snow grows ($G1 -> $G2)" || fail "no growing ground snow ($G1 -> $G2): $(stats)"
+FPS=$(field 'd["fps"]')
+check "${FPS:-0} > 10" && ok "frames: ${FPS} fps" || fail "too few frames: ${FPS} fps"
+grim "$WORK/sway-snow.png" 2>/dev/null || fail "grim could not take a screenshot"
+# Left of the floating window: only the background and the snow.
+N=$(bright "$WORK/sway-snow.png" 0 0 580 760)
+B=$(bright "$WORK/before.png" 0 0 580 760)
+check "${N:-0} > ${B:-0} + 40" && ok "the layer-shell surface shows flakes ($B -> $N bright px)" || fail "no flakes in the screenshot ($B -> $N)"
+V=$(field 'sum(w["volume"] for w in d["windows"] if w["caption"]=="target")')
+check "${V:-0} > 0" && ok "drift on the floating window (volume $V)" || fail "no drift on the window: $(stats)"
+for i in $(seq 24); do swaymsg "[title=\"^target\$\"] move position $((600 + (i % 2) * 110)) 220" >/dev/null; sleep 0.03; done
+sleep 1.5
+V2=$(field 'sum(w["volume"] for w in d["windows"] if w["caption"]=="target")')
+check "${V2:-0} < ${V:-0} * 0.5" && ok "shaking removed snow ($V -> $V2)" || fail "shake left too much snow ($V -> $V2)"
+# A second monitor at 200 % appears while snowing: a new surface on it, drawn at its own scale.
+swaymsg create_output >/dev/null 2>&1
+swaymsg output HEADLESS-2 resolution 1280x800 position 1280 0 scale 2 >/dev/null 2>&1
+sleep 8
+SCREENS=$(field 'len(d["ground"])')
+[[ $SCREENS == 2 ]] && ok "second output picked up (screens: $SCREENS)" || fail "screens after hot-plug: $SCREENS"
+G2B=$(field 'd["ground"][1]["groundY"] if len(d["ground"]) > 1 else -1')
+check "${G2B:-0} == 400" && ok "the 200 % output is 640x400 logical (ground at y=$G2B)" || fail "ground of the scaled output at $G2B"
+if grim -o HEADLESS-2 "$WORK/sway-hidpi.png" 2>/dev/null; then
+  SIZE=$(python3 -c "from PIL import Image; print('%dx%d' % Image.open('$WORK/sway-hidpi.png').size)")
+  N2=$(bright "$WORK/sway-hidpi.png" 0 0 1280 740)
+  check "${N2:-0} > 40" && ok "flakes on the 200 % output ($SIZE px, $N2 bright px)" || fail "no flakes on the scaled output ($N2)"
+else
+  fail "grim could not capture HEADLESS-2"
+fi
+"$SF" off 2>/dev/null; sleep 0.8
+"$SF" status >/dev/null; [[ $? == 1 ]] && ok "off: status says off" || fail "status after off"
+finish

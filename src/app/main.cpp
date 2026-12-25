@@ -1,6 +1,7 @@
 // snowfall — settings window and command line control for Snowfall.
-// Linux: the KWin effect over D-Bus. Windows: snowfall.exe is the tray app that draws the snow; snowfall.com (the
-// console twin, found first by cmd and PowerShell) sends it commands.
+// Linux: the KWin effect over D-Bus on Plasma; on other desktops `snowfall daemon` draws the snow itself and the
+// commands talk to it. Windows: snowfall.exe is the tray app that draws the snow; snowfall.com (the console twin,
+// found first by cmd and PowerShell) sends it commands.
 #include "i18n.h"
 #include "language.h"
 #include "snowbackend.h"
@@ -13,7 +14,13 @@
 #include <QProcess>
 #include <windows.h>
 #else
+#include "controlchannel.h"
+#include "enginechoice.h"
+#include "surface.h"
+#include "trayapp.h"
 #include "userinstall.h"
+#include <QProcess>
+#include <QThread>
 #endif
 
 #include <QApplication>
@@ -24,6 +31,7 @@
 #include <QTextStream>
 
 #include <cstdio>
+#include <vector>
 #include <memory>
 
 using namespace Snowfall;
@@ -107,6 +115,41 @@ QString help()
     "3 — the effect is not installed, 64 — unknown command.\n"
     "Settings are stored in ~/.config/snowfallrc.\n");
 }
+
+// Appended to help(): kept apart so the translated main text stays valid.
+QString helpOverlay()
+{
+    return I18n::tr(
+    "\n"
+    "Other desktops (GNOME, Sway, Hyprland, Xfce, …) and Plasma without the effect: a background process draws\n"
+    "the snow over the windows. `snowfall on` starts it by itself.\n"
+    "  snowfall daemon [--background]   run that process (the ❄ tray icon, if the desktop has a tray)\n"
+    "  snowfall settings        open the settings window\n"
+    "  snowfall quit            stop the background process\n"
+    "  SNOWFALL_ENGINE=overlay|kwin-effect   choose the engine yourself\n");
+}
+
+bool overlayEngine()
+{
+    return selectedEngine() == EngineKind::Overlay;
+}
+
+// The program to start again (the AppImage itself when running from one).
+QString selfProgram()
+{
+    const QString appImage = qEnvironmentVariable("APPIMAGE");
+    return appImage.isEmpty() ? QCoreApplication::applicationFilePath() : appImage;
+}
+
+// Overlay mode: open the settings window of the running daemon, starting it if needed (it opens the window itself).
+int openDaemonSettings()
+{
+    ChannelBackend running(controlChannelName(), {});
+    if (running.showSettings()) {
+        return Ok;
+    }
+    return QProcess::startDetached(selfProgram(), {QStringLiteral("daemon")}) ? Ok : Error;
+}
 #endif
 
 int requireEffect(const SnowBackend &control)
@@ -133,7 +176,7 @@ int runCli(const QStringList &args)
 #ifdef Q_OS_WIN
         out() << help().arg(QStringLiteral(SNOWFALL_VERSION), settingsLocation());
 #else
-        out() << help().arg(QStringLiteral(SNOWFALL_VERSION));
+        out() << help().arg(QStringLiteral(SNOWFALL_VERSION)) << helpOverlay();
 #endif
         return Ok;
     }
@@ -149,7 +192,13 @@ int runCli(const QStringList &args)
         }
         if (args.contains(QStringLiteral("--json"))) {
             out() << "{\"snowing\":" << (loaded ? "true" : "false") << ",\"version\":\"" << SNOWFALL_VERSION << "\",\"language\":\""
-                  << (currentLanguage() == Language::Ukrainian ? "uk" : "en") << "\"}" << Qt::endl;
+                  << (currentLanguage() == Language::Ukrainian ? "uk" : "en") << "\"";
+#ifndef Q_OS_WIN
+            const SnowBackend::EngineInfo engine = control.engineInfo();
+            out() << ",\"engine\":\"" << engine.engine << "\",\"surface\":\"" << engine.surface << "\",\"windowSource\":\""
+                  << engine.windowSource << "\"";
+#endif
+            out() << "}" << Qt::endl;
         } else {
             out() << (loaded ? I18n::tr("snowing") : I18n::tr("off")) << Qt::endl;
         }
@@ -171,6 +220,23 @@ int runCli(const QStringList &args)
         if (const int rc = requireEffect(control); rc != Ok) {
             return rc;
         }
+#ifndef Q_OS_WIN
+        if (overlayEngine()) {
+            // A fresh daemon process, so a newly installed version runs (not only the snow restarted inside).
+            ChannelBackend running(controlChannelName(), {});
+            if (running.quit()) {
+                for (int i = 0; i < 50 && running.isServing(); ++i) {
+                    QThread::msleep(100);
+                }
+            }
+            if (!control.setEnabled(true)) {
+                err() << control.lastError() << Qt::endl;
+                return Error;
+            }
+            err() << I18n::tr("Snow restarted, version %1").arg(control.runningVersion()) << Qt::endl;
+            return Ok;
+        }
+#endif
         if (!control.restart()) {
             err() << control.lastError() << Qt::endl;
             return Error;
@@ -219,6 +285,19 @@ int runCli(const QStringList &args)
         return QProcess::startDetached(QCoreApplication::applicationDirPath() + QStringLiteral("/snowfall.exe")) ? Ok : Error;
     }
 #else
+    if (cmd == QLatin1String("settings")) {
+        if (overlayEngine()) {
+            return openDaemonSettings();
+        }
+        return QProcess::startDetached(selfProgram(), {}) ? Ok : Error;
+    }
+    if (cmd == QLatin1String("quit")) {
+        ChannelBackend running(controlChannelName(), {});
+        if (running.quit()) {
+            err() << I18n::tr("Snowfall closed") << Qt::endl;
+        }
+        return Ok; // not running = nothing to close
+    }
     if (cmd == QLatin1String("install-user")) {
         if (!UserInstall::isPortable()) {
             err() << I18n::tr("install-user works only from the AppImage. The .deb package installs everything by itself.") << Qt::endl;
@@ -279,6 +358,39 @@ void attachConsole()
 }
 #endif
 
+#ifndef Q_OS_WIN
+// `snowfall daemon`: the process that draws the snow on desktops without the KWin effect.
+static int runDaemon(int argc, char **argv, bool background)
+{
+    // The Qt platform has to be chosen before Qt starts: GNOME (Mutter has no layer shell) needs X11 via XWayland.
+    QStringList log;
+    const QString platform = Linux::chooseOverlayPlatform(&log);
+    std::vector<QByteArray> storage;
+    std::vector<char *> qtArgv(argv, argv + argc);
+    if (!platform.isEmpty()) {
+        storage = {QByteArrayLiteral("-platform"), platform.toUtf8()};
+        qtArgv.push_back(storage[0].data());
+        qtArgv.push_back(storage[1].data());
+    }
+    int qtArgc = int(qtArgv.size());
+    qtArgv.push_back(nullptr);
+    QApplication app(qtArgc, qtArgv.data());
+    app.setApplicationName(QStringLiteral("snowfall"));
+    app.setApplicationVersion(QStringLiteral(SNOWFALL_VERSION));
+    app.setDesktopFileName(QStringLiteral("org.tequrity.snowfall"));
+    applyStoredLanguage();
+    for (const QString &line : std::as_const(log)) {
+        err() << line << Qt::endl;
+    }
+    if (!engineForced() && selectedEngine() == EngineKind::KWinEffect) {
+        // Plasma with the effect: KWin draws the snow; a second, overlay snow on top would be wrong.
+        err() << I18n::tr("The KWin effect draws the snow on this desktop; the background process is not needed.") << Qt::endl;
+        return Ok;
+    }
+    return runTray(app, background);
+}
+#endif
+
 int main(int argc, char **argv)
 {
     QStringList args;
@@ -306,13 +418,23 @@ int main(int argc, char **argv)
     app.setApplicationName(QStringLiteral("snowfall"));
     applyStoredLanguage();
     app.setApplicationVersion(QStringLiteral(SNOWFALL_VERSION));
-    return Win::runTray(app, background);
+    return runTray(app, background);
 #else
+    if (args.value(0) == QLatin1String("daemon")) {
+        return runDaemon(argc, argv, args.contains(QStringLiteral("--background")));
+    }
     if (!args.isEmpty()) {
         QCoreApplication app(argc, argv);
         app.setApplicationName(QStringLiteral("snowfall"));
         applyStoredLanguage();
         return runCli(args);
+    }
+    {
+        // Without the KWin effect the settings window lives in the daemon (it talks to the engine directly).
+        QCoreApplication probe(argc, argv);
+        if (overlayEngine()) {
+            return openDaemonSettings();
+        }
     }
 
     QApplication app(argc, argv);
