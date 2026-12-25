@@ -12,6 +12,33 @@
 namespace Snowfall::Linux
 {
 
+/// Same windows (ids, frames, flags, order) and screens.
+bool samePicture(const DesktopSnapshot &a, const DesktopSnapshot &b);
+
+/// Polling for compositors that do not announce moves (Sway, Hyprland): fast while the picture keeps changing,
+/// slow once it has been still for a second.
+class AdaptivePoll : public QObject
+{
+    Q_OBJECT
+public:
+    static constexpr int FastMs = 33, SlowMs = 250, CalmAfterMs = 1000;
+    explicit AdaptivePoll(QObject *parent);
+    void start();
+    /// Report the result of a refresh.
+    void observed(bool changed);
+    int interval() const
+    {
+        return m_timer.interval();
+    }
+
+Q_SIGNALS:
+    void due();
+
+private:
+    QTimer m_timer;
+    qint64 m_lastChange = 0;
+};
+
 /// 64-bit FNV-1a of a string id (KWin's UUIDs, Hyprland's addresses): stable while the window exists.
 std::uint64_t hashId(const QString &id);
 
@@ -30,6 +57,8 @@ Q_SIGNALS:
 
 protected:
     void publish(DesktopSnapshot snapshot);
+    /// publish() only if the picture differs from the current one; true if it did.
+    bool publishIfChanged(DesktopSnapshot snapshot);
     /// Ask for refresh() soon; calls within `intervalMs` collapse into one.
     void scheduleRefresh();
     void setRefreshInterval(int intervalMs);

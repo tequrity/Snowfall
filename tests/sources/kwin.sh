@@ -39,6 +39,8 @@ check "frames have a size and lie on the screen" \
 check "on the current desktop, not minimized, not fullscreen" \
     "all(w['onCurrentDesktop'] and not w['minimized'] and not w['fullscreen'] for w in d['windows'] if w['caption'] in ('one','two'))" "$out"
 check "minimizing (pushed by the script on change) is reported" "win(e,'one')['minimized'] and not win(e,'two')['minimized']" "$out"
+XDG_CURRENT_DESKTOP=KDE XDG_SESSION_TYPE=wayland WAYLAND_DISPLAY=wayland-snow "$DUMP" --wait 100 > "$XDG_RUNTIME_DIR/auto.json" 2>/dev/null
+check "detected without SNOWFALL_WINDOW_SOURCE (XDG_CURRENT_DESKTOP=KDE)" "d['source'] == 'kwin'" "$XDG_RUNTIME_DIR/auto.json"
 loaded=$(dbus-send --session --print-reply --dest=org.kde.KWin /Scripting org.kde.kwin.Scripting.isScriptLoaded string:snowfall-windows | awk '/boolean/{print $2}')
 [ "$loaded" = false ] && ok "script unloaded when the source is destroyed" || fail "script still loaded after exit ($loaded)"
 grep -i "snowfall\|kwin-windows\|ReferenceError\|TypeError" "$XDG_RUNTIME_DIR/kwin.log" | head -5

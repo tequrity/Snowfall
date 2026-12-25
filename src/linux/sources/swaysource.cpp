@@ -50,9 +50,11 @@ bool I3Ipc::takeMessage(QByteArray &buffer, quint32 *type, QByteArray *payload)
 SwaySource::SwaySource(QString socketPath, QObject *parent)
     : CachedSource(parent)
     , m_path(socketPath.isEmpty() ? qEnvironmentVariable("SWAYSOCK", qEnvironmentVariable("I3SOCK")) : socketPath)
+    , m_requests(this)
+    , m_events(this)
+    , m_poll(this)
 {
-    m_poll.setInterval(250);
-    connect(&m_poll, &QTimer::timeout, this, &SwaySource::scheduleRefresh);
+    connect(&m_poll, &AdaptivePoll::due, this, &SwaySource::refresh);
 }
 
 bool SwaySource::start(QString *error)
@@ -116,8 +118,11 @@ void SwaySource::refresh()
     if (!tree || !workspaces || !outputs) {
         return; // keep the last picture; sway may be restarting
     }
-    publish(parseSway(QJsonDocument::fromJson(*tree).object(), QJsonDocument::fromJson(*workspaces).array(),
-                      QJsonDocument::fromJson(*outputs).array()));
+    DesktopSnapshot snap = parseSway(QJsonDocument::fromJson(*tree).object(), QJsonDocument::fromJson(*workspaces).array(),
+                                     QJsonDocument::fromJson(*outputs).array());
+    if (snap.valid) { // a garbled answer keeps the last picture
+        m_poll.observed(publishIfChanged(std::move(snap)));
+    }
 }
 
 } // namespace Snowfall::Linux

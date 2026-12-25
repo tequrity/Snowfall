@@ -44,6 +44,8 @@ check "stacking bottom to top: one, two; exactly one has focus (Mutter does not 
     "order(d,'one','two') and sum(w['active'] for w in d['windows']) == 1" "$out"
 check "frames have a size" "all(w['w'] > 100 and w['h'] > 100 for w in d['windows'] if w['caption'] in ('one','two'))" "$out"
 check "a new window arrives through the WindowsChanged signal, on top" "win(e,'three') and order(e,'one','two','three')" "$out"
+XDG_CURRENT_DESKTOP=ubuntu:GNOME XDG_SESSION_TYPE=wayland "$DUMP" --wait 100 > "$XDG_RUNTIME_DIR/auto.json" 2>/dev/null
+check "detected without SNOWFALL_WINDOW_SOURCE (XDG_CURRENT_DESKTOP=ubuntu:GNOME)" "d['source'] == 'gnome'" "$XDG_RUNTIME_DIR/auto.json"
 gnome-extensions disable "$uuid" 2>/dev/null || gsettings set org.gnome.shell enabled-extensions "[]"
 gone() { ! dbus-send --session --print-reply --dest=org.freedesktop.DBus / org.freedesktop.DBus.NameHasOwner string:org.tequrity.snowfall.Gnome | grep -q true; }
 wait_for 10 gone && ok "disabling the extension releases its bus name" || fail "bus name still owned after disable"
@@ -52,5 +54,10 @@ if grep -E "Extension $uuid|JS ERROR" "$XDG_RUNTIME_DIR/shell.log" | grep -q .; 
 else
     ok "no extension errors in the GNOME Shell log"
 fi
+# Without the extension the gnome source is unavailable and detection falls back to "none" (Wayland, no X11).
+XDG_CURRENT_DESKTOP=GNOME XDG_SESSION_TYPE=wayland "$DUMP" --wait 100 > "$XDG_RUNTIME_DIR/fallback.json" 2>"$XDG_RUNTIME_DIR/fallback.log"
+check "extension off: falls back to none (screens only)" "d['source'] == 'none' and not d['knowsWindows']" "$XDG_RUNTIME_DIR/fallback.json"
+grep -q "window source gnome: the Snowfall GNOME Shell extension is not running" "$XDG_RUNTIME_DIR/fallback.log" \
+    && ok "the log says why" || { fail "no reason in the detection log"; cat "$XDG_RUNTIME_DIR/fallback.log"; }
 kill $shell "$(cat "$XDG_RUNTIME_DIR/system_bus.pid")" 2>/dev/null
 finish

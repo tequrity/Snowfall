@@ -31,9 +31,10 @@ QString defaultDir()
 HyprlandSource::HyprlandSource(QString socketDir, QObject *parent)
     : CachedSource(parent)
     , m_dir(socketDir.isEmpty() ? defaultDir() : socketDir)
+    , m_events(this)
+    , m_poll(this)
 {
-    m_poll.setInterval(250);
-    connect(&m_poll, &QTimer::timeout, this, &HyprlandSource::scheduleRefresh);
+    connect(&m_poll, &AdaptivePoll::due, this, &HyprlandSource::refresh);
 }
 
 bool HyprlandSource::isRelevantEvent(const QByteArray &line)
@@ -88,6 +89,9 @@ std::optional<QByteArray> HyprlandSource::request(const QByteArray &command)
         reply += s.readAll();
     }
     reply += s.readAll();
+    if (reply.isEmpty()) {
+        return std::nullopt; // hung up without an answer (Hyprland restarting, or the socket is stale)
+    }
     return reply;
 }
 
@@ -99,8 +103,11 @@ void HyprlandSource::refresh()
     if (!clients || !monitors) {
         return;
     }
-    publish(parseHyprland(QJsonDocument::fromJson(*clients).array(), QJsonDocument::fromJson(*monitors).array(),
-                          QJsonDocument::fromJson(active.value_or(QByteArray())).object()));
+    DesktopSnapshot snap = parseHyprland(QJsonDocument::fromJson(*clients).array(), QJsonDocument::fromJson(*monitors).array(),
+                                         QJsonDocument::fromJson(active.value_or(QByteArray())).object());
+    if (snap.valid) { // a garbled answer keeps the last picture
+        m_poll.observed(publishIfChanged(std::move(snap)));
+    }
 }
 
 } // namespace Snowfall::Linux

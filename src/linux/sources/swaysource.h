@@ -1,6 +1,6 @@
 // Sway (and i3) through the IPC socket in $SWAYSOCK ($I3SOCK for i3): one connection for requests, one subscribed
-// to window / workspace / output events. Events schedule a coalesced refresh; a slow poll catches what sway does not
-// announce (a floating window being dragged).
+// to window / workspace / output events. Events schedule a coalesced refresh; an adaptive poll (30 Hz while the
+// picture changes, 4 Hz when it is still) catches what sway does not announce (a floating window being dragged).
 #pragma once
 
 #include "cachedsource.h"
@@ -47,7 +47,7 @@ private:
     QLocalSocket m_requests;
     QLocalSocket m_events;
     QByteArray m_eventBuffer;
-    QTimer m_poll;
+    AdaptivePoll m_poll;
 };
 
 } // namespace Snowfall::Linux

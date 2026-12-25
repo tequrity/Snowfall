@@ -29,6 +29,10 @@ src/app/      `snowfall` binary: CLI + Qt Widgets settings window, shared by bot
   settingsfile    which settings file: snowfallrc / %APPDATA%\Snowfall\snowfall.ini / data\snowfall.ini (portable)
   language        English / Ukrainian: loads translations/snowfall_uk.qm and Qt's qtbase_uk.qm (both built in)
   userinstall     AppImage install into the home folder (Linux)
+src/linux/sources/  where the windows are on Linux desktops without the KWin effect (static library snowfallsources,
+              see docs/dev/window-sources.md): kwin (KWin script over D-Bus), sway/i3 IPC, Hyprland IPC, gnome (the
+              companion Shell extension in gnome-extension/), x11 (EWMH via xcb), none (screens only);
+              detectWindowSource() picks one from the session environment
 src/windows/  the Windows engine (static library snowfallwin) and the tray app
   desktopmodel    DesktopSnapshot (windows top→bottom, monitors) → DesktopWorld for the Simulation: which windows collect
                   snow, ground = top of the taskbar (rcWork), fullscreen detection, DPI scaling of the settings

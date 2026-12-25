@@ -56,6 +56,8 @@ PY
         "[d['screens'][0]['available'][k] for k in 'xywh'] == [0, 0, 1600, 860] and d['screens'][0]['h'] == 900" "$out"
     check "$name: after activate + move + desktop change (events): two active and moved, one on another desktop (openbox keeps it listed above)" \
         "(order(e,'one','two') or not win(e,'one')['onCurrentDesktop']) and win(e,'two')['active'] and win(e,'two')['x'] != win(d,'two')['x'] and not win(e,'one')['onCurrentDesktop'] and win(e,'two')['onCurrentDesktop']" "$out"
+    XDG_SESSION_TYPE=x11 XDG_CURRENT_DESKTOP=XFCE "$DUMP" --wait 100 > "$out.auto" 2>/dev/null
+    check "$name: detected without SNOWFALL_WINDOW_SOURCE (X11 session)" "d['source'] == 'x11'" "$out.auto"
     xdotool windowminimize --sync "$two" >/dev/null 2>&1; sleep 0.3
     SNOWFALL_WINDOW_SOURCE=x11 "$DUMP" --wait 200 > "$out" 2>/dev/null
     check "$name: minimized window reported as minimized" "win(d,'two')['minimized']" "$out"

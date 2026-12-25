@@ -1,6 +1,7 @@
 // Hyprland through its IPC sockets in $XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/ (/tmp/hypr/… before
 // 0.40): .socket.sock answers one request per connection (j/clients, j/monitors, j/activewindow), .socket2.sock
-// streams "event>>data" lines. Events schedule a coalesced refresh; a slow poll catches dragged windows.
+// streams "event>>data" lines. Events schedule a coalesced refresh; an adaptive poll (30 Hz while
+// the picture changes, 4 Hz when it is still) catches dragged windows, which Hyprland does not announce.
 #pragma once
 
 #include "cachedsource.h"
@@ -39,7 +40,7 @@ private:
     QString m_dir;
     QLocalSocket m_events;
     QByteArray m_eventBuffer;
-    QTimer m_poll;
+    AdaptivePoll m_poll;
 };
 
 } // namespace Snowfall::Linux

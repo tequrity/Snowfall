@@ -236,6 +236,7 @@ private:
 X11Source::X11Source(QString display, QObject *parent)
     : CachedSource(parent)
     , m_display(display.isEmpty() ? qEnvironmentVariable("DISPLAY") : display)
+    , m_safety(this)
 {
     m_safety.setInterval(1000);
     connect(&m_safety, &QTimer::timeout, this, [this] {
@@ -319,7 +320,10 @@ void X11Source::refresh()
         m_server->watch(w);
     }
     xcb_flush(m_server->connection());
-    publish(buildX11Snapshot(*m_server));
+    DesktopSnapshot snap = buildX11Snapshot(*m_server);
+    if (snap.valid) { // e.g. the WM is being replaced: keep the last picture
+        publish(std::move(snap));
+    }
 }
 
 #else // no xcb at build time

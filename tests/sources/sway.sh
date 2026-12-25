@@ -37,6 +37,9 @@ check "newest window has focus" "win(d,'float-two')['active'] and not win(d,'til
 check "both on the shown workspace" "win(d,'tiled-one')['onCurrentDesktop'] and win(d,'float-two')['onCurrentDesktop']" "$out"
 check "after switching to workspace 2 (event-driven update): nothing on the shown workspace" \
     "not win(e,'tiled-one')['onCurrentDesktop'] and not win(e,'float-two')['onCurrentDesktop']" "$out"
+auto=$XDG_RUNTIME_DIR/auto.json
+XDG_CURRENT_DESKTOP=sway "$DUMP" --wait 100 > "$auto" 2>/dev/null
+check "detected without SNOWFALL_WINDOW_SOURCE (SWAYSOCK set)" "d['source'] == 'sway'" "$auto"
 # Record fixtures for the parser tests (only when asked; they are checked in).
 if [ -n "${RECORD_FIXTURES:-}" ]; then
     swaymsg workspace 1 >/dev/null
