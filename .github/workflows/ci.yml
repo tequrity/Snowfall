@@ -64,6 +64,10 @@ jobs:
             fi
           done
           exit $rc
+      # Software rendering (llvmpipe) on a shared runner: loose limits, one retry like the suites above.
+      - name: Overlay engine performance (CPU share and frame rate, no GPU)
+        if: ${{ !cancelled() }}
+        run: ./snowfall.sh test perf cpu || { echo "::warning::overlay performance failed once, retrying"; ./snowfall.sh test perf cpu; }
       - name: Window sources against live compositors (X11, Sway, KWin, GNOME)
         if: ${{ !cancelled() }}
         # Both suites use build-ct/ but mount the tree at different paths: start from a clean one.

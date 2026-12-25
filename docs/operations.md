@@ -84,6 +84,18 @@ Expected: `==> Готово: builds/<file>` for each package, then `==> Усі �
 package: its log is `build/distros/<name>.log`. Builder images are `snowfall-build:<name>`; to free the disk:
 `docker image rm $(docker images -q 'snowfall-build')`.
 
+Long physics runs and the performance gate of the overlay engine (details, thresholds and the safety rules of the
+GPU run next to the live session: [dev/testing.md](dev/testing.md)):
+
+```bash
+./snowfall.sh test soak        # 400 random desktops + 30 simulated minutes; about a minute
+./snowfall.sh test perf        # real GPU: a nested KWin window with its own Xwayland; about a minute
+./snowfall.sh test perf cpu    # no GPU: dev container, software rendering (what CI runs)
+```
+
+Expected: `100% tests passed` for `soak`; for `perf` one `perf: surface=… cpu=…% fps=…` line and `PASS: overlay …`
+per surface (`SKIP:` for `layershell` when the host build has no LayerShellQt).
+
 **GitHub Actions** does the same on every push (`ci.yml`: Debian 13 + Windows) and for a tag `v*`
 (`release.yml`: everything). Results: <https://github.com/tequrity/Snowfall/actions>.
 
