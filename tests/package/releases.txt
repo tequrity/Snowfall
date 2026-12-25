@@ -1,0 +1,12 @@
+# Published release files the upgrade tests start from, pinned by sha256 (from the release's SHA256SUMS, checked
+# against the signed copy in builds/release-<v>/). Format: version|file|sha256. Downloaded from
+# https://github.com/tequrity/Snowfall/releases/download/v<version>/<file> into ~/.cache/snowfall-build/releases/.
+# The tests take the newest version here that is older than VERSION; add a new release once it is published.
+1.4.0|snowfall_1.4.0_amd64.deb|cb51285ecc9fa86b76737140a14e51c5da9087c1508f3d33981ce0dea85703ee
+1.4.0|Snowfall-1.4.0-x86_64.AppImage|65b1575324fa2c3fa4f83c5af91862af4b7fc0bf6554e403d70511d62b76a6a3
+1.4.0|Snowfall-1.4.0-windows-setup.exe|f09663e28a836a23b0c40d053d1299fab6757201430a84db714a24fa3c5608c9
+1.4.0|Snowfall-1.4.0-windows-portable.zip|ec391120f692aa7b9c25b226be9ff8a490f3c43f7c5030fd514724a5fc7562c2
+1.4.1|snowfall_1.4.1_amd64.deb|ca480a02344630644c49738e312a16e9303169e585bc94aac6b35e1b878bbc37
+1.4.1|Snowfall-1.4.1-x86_64.AppImage|ceabd5324346aa80cbecff811e512207b2071f29d805f2bc98d82c1fc926f85e
+1.4.1|Snowfall-1.4.1-windows-setup.exe|c221b6b9da43c40eab7da4e68a58d17476440797eaa07043bf97cda65602f080
+1.4.1|Snowfall-1.4.1-windows-portable.zip|e4e542a8db6bfa0cfd651669eab495069f54623db254aa084c22d885d4865d0b
