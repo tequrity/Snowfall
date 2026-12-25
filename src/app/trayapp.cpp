@@ -214,7 +214,25 @@ void TrayController::start(bool background)
 
     // New versions: a quiet check a minute after start and then every few hours (at most once a day really asks).
     m_updater = new Updater(this);
+    if (const QString updated = store->value(QStringLiteral("UpdatedNotice"), QString()).toString(); !updated.isEmpty()) {
+        store->setValue(QStringLiteral("UpdatedNotice"), QString()); // set before an automatic install
+        store->sync();
+        if (updated == QStringLiteral(SNOWFALL_VERSION)) {
+            m_tray->showMessage(I18n::tr("Snowfall"), I18n::tr("Snowfall updated to %1").arg(updated), appIcon(), 8000);
+        }
+    }
+    connect(m_updater, &Updater::failed, this, [this](const QString &error) {
+        if (m_autoInstalling) {
+            m_autoInstalling = false;
+            m_tray->showMessage(I18n::tr("Snowfall"), error, QSystemTrayIcon::Warning, 10000);
+        }
+    });
     connect(m_updater, &Updater::available, this, [this](const ReleaseInfo &release) {
+        if (Update::shouldInstallAutomatically(loadSettings(), m_updater->installKind(), release)) {
+            m_autoInstalling = true; // the installer closes this program and starts the new one
+            m_updater->install(release, InstallMode::Automatic);
+            return;
+        }
         auto store = openSettingsStore();
         if (!m_tray || store->value(QStringLiteral("NotifiedVersion"), QString()).toString() == release.version) {
             return; // told once per version (without a tray the settings window shows it)

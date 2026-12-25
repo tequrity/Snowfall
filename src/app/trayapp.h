@@ -78,6 +78,7 @@ private:
     QAction *m_autostartAction = nullptr;
     QPointer<SettingsWindow> m_settings;
     Updater *m_updater = nullptr;
+    bool m_autoInstalling = false;
     QString m_error;
 };
 

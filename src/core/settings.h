@@ -58,6 +58,7 @@ struct Settings {
     Language language = Language::English; // settings app, tray and CLI
     // Updates
     bool checkUpdates = true; // ask GitHub once a day whether a newer release exists
+    bool autoInstallUpdates = false; // install a found release by itself where that needs no password
 
     /// Clamp every value into its valid range (protects against hand-edited configs).
     void sanitize();

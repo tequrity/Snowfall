@@ -12,12 +12,18 @@ function(snowfall_add_translations target)
     qt_add_resources(${target} snowfall_i18n PREFIX /i18n BASE ${CMAKE_CURRENT_BINARY_DIR} FILES ${qm})
 endfunction()
 
+# Release signature check (Ed25519 via the vendored Monocypher): small and Qt-Core-only, so the test helper of
+# tests/package/sign-roundtrip.sh can use it without the UI.
+add_library(snowfallsig STATIC releasesignature.cpp)
+target_include_directories(snowfallsig PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(snowfallsig PUBLIC Qt6::Core PRIVATE monocypher)
+
 if(WIN32)
     # OBJECT, not STATIC: Qt resources (help, icons) in a static library would never be registered.
     add_library(snowfallui OBJECT settingsfile.cpp language.cpp updater.cpp settingswindow.cpp controlchannel.cpp
         trayapp.cpp autostart.cpp help/help.qrc ${CMAKE_SOURCE_DIR}/packaging/windows/icons.qrc)
     target_include_directories(snowfallui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/src/windows)
-    target_link_libraries(snowfallui PUBLIC snowfallcore snowfallwin Qt6::Widgets Qt6::Network)
+    target_link_libraries(snowfallui PUBLIC snowfallcore snowfallwin snowfallsig Qt6::Widgets Qt6::Network)
     snowfall_add_translations(snowfallui)
 
     configure_file(${CMAKE_SOURCE_DIR}/packaging/windows/snowfall.rc.in ${CMAKE_CURRENT_BINARY_DIR}/snowfall.rc @ONLY)
@@ -37,7 +43,7 @@ endif()
 add_library(snowfallui OBJECT effectcontrol.cpp userinstall.cpp settingsfile.cpp language.cpp updater.cpp settingswindow.cpp
     controlchannel.cpp trayapp.cpp autostart.cpp enginechoice.cpp help/help.qrc ${CMAKE_SOURCE_DIR}/packaging/windows/icons.qrc)
 target_include_directories(snowfallui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(snowfallui PUBLIC snowfallcore snowfalllinux Qt6::Widgets Qt6::DBus Qt6::Network KF6::ConfigCore)
+target_link_libraries(snowfallui PUBLIC snowfallcore snowfalllinux snowfallsig Qt6::Widgets Qt6::DBus Qt6::Network KF6::ConfigCore)
 snowfall_add_translations(snowfallui)
 
 add_executable(snowfall-app main.cpp)

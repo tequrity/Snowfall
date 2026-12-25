@@ -50,15 +50,27 @@ if(SNOWFALL_BUILD_APP)
 endif()
 
 if(SNOWFALL_BUILD_APP)
-    # Updates against a local HTTP server, with an isolated settings file.
+    # Updates against a local HTTP server, with an isolated settings file and a fixed os-release (Debian 13).
+    # Release signatures come from throwaway keys made by the test itself (Monocypher, and openssl when present).
     add_executable(test_updater test_updater.cpp)
-    target_link_libraries(test_updater PRIVATE snowfallui Qt6::Test)
+    target_link_libraries(test_updater PRIVATE snowfallui monocypher Qt6::Test)
+    target_compile_definitions(test_updater PRIVATE SNOWFALL_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
     add_test(NAME test_updater COMMAND test_updater)
     if(WIN32)
-        set_tests_properties(test_updater PROPERTIES ENVIRONMENT "APPDATA=${CMAKE_BINARY_DIR}/test-config-updater;USERNAME=snowfall-test")
+        set_tests_properties(test_updater PROPERTIES ENVIRONMENT "APPDATA=${CMAKE_BINARY_DIR}/test-config-updater;USERNAME=snowfall-test;SNOWFALL_OS_RELEASE=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/os-release/debian13")
     else()
         set_tests_properties(test_updater PROPERTIES ENVIRONMENT
-            "XDG_CONFIG_HOME=${CMAKE_BINARY_DIR}/test-config-updater;DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent")
+            "XDG_CONFIG_HOME=${CMAKE_BINARY_DIR}/test-config-updater;DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent;SNOWFALL_OS_RELEASE=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/os-release/debian13;APPIMAGE=")
+    endif()
+
+    # snowfall.sh's sign_release_sums (openssl) against the program's verifier, with a throwaway key.
+    add_executable(sigverify sigverify.cpp)
+    target_link_libraries(sigverify PRIVATE snowfallsig)
+    find_program(OPENSSL_EXE openssl)
+    find_program(BASH_EXE bash)
+    if(OPENSSL_EXE AND BASH_EXE AND NOT WIN32)
+        add_test(NAME sign_roundtrip COMMAND ${BASH_EXE} ${CMAKE_CURRENT_SOURCE_DIR}/package/sign-roundtrip.sh
+            $<TARGET_FILE:sigverify> ${CMAKE_CURRENT_BINARY_DIR}/sign-roundtrip)
     endif()
 endif()
 
