@@ -54,22 +54,16 @@ jobs:
         run: docker build -q -t snowfall-dev:debian13 -f packaging/ci/debian13-dev.Dockerfile packaging/ci
       # Timing-sensitive on shared runners: each suite gets one retry; a retry that passes leaves a warning so the
       # flakiness stays visible.
-      - name: Overlay engine end-to-end (Sway, KWin --virtual)
+      - name: Overlay engine end-to-end (X11, Sway, KWin --virtual)
         run: |
           rc=0
-          for t in sway kwin; do
+          for t in x11 sway kwin; do
             if ! ./snowfall.sh test --overlay "$t"; then
               echo "::warning::overlay e2e $t failed once, retrying"
               ./snowfall.sh test --overlay "$t" || rc=1
             fi
           done
           exit $rc
-      # Known issue (2026-12): on GitHub runners the X11 overlay often starts before xfwm4 publishes its EWMH lists
-      # and stays on the "none" window source (no drifts). Reported; until fixed this suite does not fail the run.
-      - name: Overlay engine end-to-end (X11 + xfwm4) — known flaky
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        run: ./snowfall.sh test --overlay x11 || ./snowfall.sh test --overlay x11
       - name: Window sources against live compositors (X11, Sway, KWin, GNOME)
         if: ${{ !cancelled() }}
         # Both suites use build-ct/ but mount the tree at different paths: start from a clean one.

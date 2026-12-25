@@ -99,8 +99,7 @@ All actions pinned by commit SHA (tag in a comment). No secrets are used.
 
 - `ci.yml` (push, pull request): Debian 13 build + unit tests + clean-install test of the `.deb`; the overlay
   engine (`./snowfall.sh test --overlay`) and window-source (`tests/sources/container.sh all`) suites in the dev
-  container (headless Xvfb/xfwm4, Sway, KWin, GNOME Shell; one retry per overlay suite, the X11 overlay suite is
-  non-blocking while it is flaky on runners); Windows (`windows.yml`).
+  container (headless Xvfb/xfwm4, Sway, KWin, GNOME Shell; one retry per overlay suite); Windows (`windows.yml`).
 - `windows.yml` (reusable): `./snowfall.sh fetch-windows-tools` (the same pinned Qt/Inno Setup list as the VM
   build, sha256-checked) → `provision.ps1 -Tools -Downloads` → `build.ps1 -Src -Root -Tools` (MSVC from the runner's
   Visual Studio, CMake, Ninja, ctest, windeployqt, Inno Setup, zip). A commented-out SignPath step is in place

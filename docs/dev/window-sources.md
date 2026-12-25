@@ -16,7 +16,9 @@ with their available area, `valid` once the first complete picture arrived.
 
 ## Detection
 
-`detectWindowSource()` (`detect.cpp`) builds an order from the environment and starts the first source that works;
+`detectWindowSource()` (`detect.cpp`) builds an order from the environment and starts the first source that works
+(`x11` starts as soon as the display opens, even before the window manager publishes EWMH lists: at login the WM
+often comes up after snowfall, and the source picks it up from root property changes);
 every attempt is one line in `log` (shown by `snowfall stats` / the daemon journal):
 
 1. `SNOWFALL_WINDOW_SOURCE=<name>` — that source, then `none` (unknown names are ignored).

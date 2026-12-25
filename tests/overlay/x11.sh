@@ -75,6 +75,20 @@ run() {
   [[ $mapped == 0 ]] && ok "no compositor: the overlay stays hidden" || fail "overlay mapped without a compositor"
   field 'd.get("problem","")' | grep -qi compositor && ok "no compositor: stats explain why" || fail "no problem reported: $(stats)"
   "$SF" quit 2>/dev/null; sleep 0.5
+
+  # Login race: snowfall starts before the window manager publishes its EWMH lists. It must stay on the x11
+  # source and pick up the windows once the WM is there, not fall back to "none" for good.
+  pkill -x openbox; sleep 1
+  "$SF" on 2>/dev/null
+  sleep 2
+  SOURCE=$(source_name)
+  [[ $SOURCE == x11 ]] && ok "late WM: window source x11 before the WM" || fail "late WM: window source is $SOURCE: $(field 'd["windowSourceLog"]')"
+  xfwm4 --compositor=on --sm-client-disable >"$WORK/xfwm4-late.log" 2>&1 &
+  wait_for 10 sh -c 'xprop -root _NET_SUPPORTING_WM_CHECK | grep -q window' || fail "xfwm4 (late) did not start"
+  knows_windows() { [[ $(field 'd["knowsWindows"]') == True ]]; }
+  wait_for 10 knows_windows && ok "late WM: windows known once the WM is up" || fail "late WM: still no windows: $(stats)"
+  "$SF" quit 2>/dev/null; sleep 0.5
+  pkill -x xfwm4
 }
 run
 finish

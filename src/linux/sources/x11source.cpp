@@ -266,12 +266,10 @@ bool X11Source::start(QString *error)
         return false;
     }
     m_server = std::make_unique<XcbServer>(c);
+    // No EWMH lists yet is not a failure: at login (and on slow machines) the window manager often starts after us.
+    // Root property changes and the safety timer pick it up as soon as it publishes them; until then the engine
+    // works with the screens only, exactly like the "none" source.
     refresh();
-    if (!snapshot().valid) {
-        *error = QStringLiteral("the window manager on %1 does not publish EWMH window lists").arg(m_display);
-        m_server.reset();
-        return false;
-    }
     m_notifier = std::make_unique<QSocketNotifier>(xcb_get_file_descriptor(c), QSocketNotifier::Read);
     connect(m_notifier.get(), &QSocketNotifier::activated, this, &X11Source::readEvents);
     m_safety.start();
