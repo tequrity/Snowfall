@@ -55,6 +55,7 @@ jobs:
       - name: Overlay engine end-to-end (X11, Sway, KWin --virtual)
         run: ./snowfall.sh test --overlay
       - name: Window sources against live compositors (X11, Sway, KWin, GNOME)
+        if: ${{ !cancelled() }}
         run: tests/sources/container.sh all
       - name: Test output
         if: failure()
