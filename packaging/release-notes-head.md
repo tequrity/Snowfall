@@ -10,18 +10,23 @@ window. English and Ukrainian.
 | **Ubuntu 26.10** | `snowfall_@VERSION@_ubuntu26.10_amd64.deb` | |
 | **Fedora 45 / 44** | `snowfall-@VERSION@-1.fc45.x86_64.rpm` / `snowfall-@VERSION@-1.fc44.x86_64.rpm` | |
 | **openSUSE Tumbleweed** | `snowfall-@VERSION@-1.tw.x86_64.rpm` | |
-| **Arch Linux** | `snowfall-@VERSION@-1-x86_64.pkg.tar.zst` (also in the AUR: `snowfall`) | |
+| **Arch Linux** | `snowfall-@VERSION@-1-x86_64.pkg.tar.zst` | |
 | **Other Linux** (Ubuntu 24.04, Linux Mint, …) | | `Snowfall-@VERSION@-x86_64.AppImage` |
 | **Windows 10 / 11** (64-bit) | `Snowfall-@VERSION@-windows-setup.exe` | `Snowfall-@VERSION@-windows-portable.zip` |
 
-`SHA256SUMS` lists the checksums of all files (`sha256sum -c --ignore-missing SHA256SUMS`).
+`SHA256SUMS` lists the checksums of all files (`sha256sum -c --ignore-missing SHA256SUMS`); `SHA256SUMS.sig` is its
+Ed25519 signature, which Snowfall checks before it installs an update
+([how to check it by hand](https://github.com/tequrity/Snowfall/blob/main/docs/dev/release-signing.md)).
 
 ### Before you download
 
 - **KDE Plasma:** the KWin effect, which draws the snow inside KWin, is built only for KWin 6.3 (Debian 13). The
   other packages and the AppImage draw it with Snowfall's own overlay, on every desktop.
 - **The Windows files are not code-signed yet**, so SmartScreen may say *Windows protected your PC*:
-  click **More info → Run anyway**.
+  click **More info → Run anyway**. [Code signing policy](https://github.com/tequrity/Snowfall/blob/main/CODE_SIGNING.md).
+- **GNOME:** for drifts on windows, install the companion extension from the note at the top of the settings window
+  and log out and in once.
+- **After updating from 1.4.x:** run `snowfall restart` once.
 
 ### Install
 

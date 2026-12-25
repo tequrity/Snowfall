@@ -2,6 +2,27 @@
 
 All notable changes to Snowfall. Versions follow [semver](https://semver.org/).
 
+## [1.5.0] — 2026-12-25
+
+- **Snow on every Linux desktop.** Besides the KWin effect, Snowfall now has its own drawing layer on top of the
+  screen, used on GNOME, Xfce, Cinnamon, MATE, LXQt, Budgie, Sway, Hyprland, i3, Openbox and on Plasma versions the
+  packaged effect does not fit. Clicks pass through it, drifts still form on windows and the panel, and shaking
+  works as before. Snowfall chooses by itself; the settings window shows which one draws the snow.
+  - GNOME: a small companion extension tells Snowfall where the windows are. Install it from the note at the top of
+    the settings window and log out and in once; until then snow lies only on the ground.
+  - X11 desktops need a compositor; without one the snow stays hidden instead of blacking out the screen.
+- **Packages for more distributions:** Ubuntu 26.04 LTS and 26.10, Fedora 45 and 44, openSUSE Tumbleweed and Arch
+  Linux, next to Debian 13. The AppImage now carries its own Qt and runs on any 2024-or-newer distribution.
+- **Signed releases.** Every release has an Ed25519 signature of its `SHA256SUMS`. Snowfall installs an update only
+  if the signature matches the key built into the app and the file matches its checksum.
+- **Updates for every package:** Snowfall picks the package for your distribution (apt, dnf, zypper or pacman, one
+  password prompt), updates the AppImage in place, and with *Install updates automatically when no password is
+  needed* installs updates by itself where that needs no password.
+- **Start Snowfall at login** in the settings window (Linux and Windows).
+- Fixed: on X11, if the window manager started after Snowfall (common at login), snow never settled on windows.
+- What to do differently: after updating from 1.4.x run `snowfall restart` once (the update button does it for
+  you). On GNOME, install the extension from the settings window to get drifts on windows.
+
 ## [1.4.1] — 2026-12-25
 
 - Fixed: a window that had reached the maximum drift height let the extra snow fall straight through itself onto

@@ -66,3 +66,18 @@ Copies older than release N only know the old key: after step 2 they show the do
   the person installs that release by hand once. From it on, the new key is trusted. Say so in the release notes.
 - **Leaked**: treat as lost, and also remove the leaked key from `trustedReleaseKeys()` in that release, so that
   updated copies stop trusting it.
+
+## Check a release by hand
+
+Anyone can check a download without Snowfall. The public key is the one built into the app
+(`cVSz69z3lRq+v3w490fJaMl9Al1dq/r9Jxmz61w0ZsA=`); in a folder with the downloaded files, `SHA256SUMS` and
+`SHA256SUMS.sig`:
+
+```bash
+{ printf '\x30\x2a\x30\x05\x06\x03\x2b\x65\x70\x03\x21\x00'; echo cVSz69z3lRq+v3w490fJaMl9Al1dq/r9Jxmz61w0ZsA= | base64 -d; } > snowfall-release.der
+base64 -d SHA256SUMS.sig > SHA256SUMS.sig.bin
+openssl pkeyutl -verify -pubin -keyform DER -inkey snowfall-release.der -rawin -in SHA256SUMS -sigfile SHA256SUMS.sig.bin
+sha256sum -c --ignore-missing SHA256SUMS
+```
+
+Expected: `Signature Verified Successfully`, then `OK` for every file you downloaded.

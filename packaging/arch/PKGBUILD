@@ -4,7 +4,7 @@
 # The KWin effect is built against the KWin installed at build time. Arch is rolling, so the package does not pin
 # KWin: after a KWin update the app uses its overlay engine until the package is rebuilt.
 pkgname=snowfall
-pkgver=1.4.1
+pkgver=1.5.0
 pkgrel=1
 pkgdesc='Snow on the desktop that piles up on windows (KWin effect on Plasma, an overlay elsewhere)'
 arch=('x86_64')
