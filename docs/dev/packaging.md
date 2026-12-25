@@ -31,8 +31,10 @@ version pin (`Breaks`/`Conflicts`) would hold back KWin updates on Plasma. Neith
 does not match, the app uses its overlay engine. So the packages only say `Enhances: kwin-wayland` (deb) /
 `Enhances: kwin-libs` (rpm) / optdepends (Arch). The effect's own libraries are left out of the dependency scan
 (`dpkg-shlibdeps` gets every ELF except `plugins/kwin/*`; the spec sets `__requires_exclude_from`). Plasma-only
-pieces (panel widget: plasma-workspace, Kirigami, plasma5support) are `Suggests`. Qt's Wayland platform plugin is
-`Recommends` (loaded at run time, so the scanners do not see it). LayerShellQt, xcb, xcb-randr and wayland-client
+pieces (panel widget: plasma-workspace, Kirigami, plasma5support) are `Suggests`. Qt's Wayland plugins (platform
+plugin, `wayland-egl` buffer integration for OpenGL) are loaded at run time, so the scanners do not see them: the
+`.deb` `Recommends: qt6-wayland` (apt installs it by default), the rpm `Requires` it (openSUSE images and many
+installs skip weak dependencies, and without it the overlay draws nothing on Wayland), Arch `depends` on it. LayerShellQt, xcb, xcb-randr and wayland-client
 are linked where the builder has them, so they come in as normal library dependencies. Autostart is per user
 (`~/.config/autostart`, written by the app); the packages install nothing system-wide for it (the test checks).
 
@@ -71,8 +73,8 @@ Fedora, Arch, Mint 22; not on Debian 12 / Ubuntu 22.04). All inputs are pinned w
   type2 runtime 20251108.
 
 `build_appimage_universal` builds the app with `SNOWFALL_BUILD_EFFECT=OFF`, runs the unit tests, lets linuxdeploy
-bundle Qt (xcb, wayland, offscreen platforms; Wayland shell integrations incl. layer-shell, wayland-egl, decorations;
-svg; TLS; `libcom_err` and `libgpg-error` for the bundled Kerberos and libgcrypt, missing on minimal systems), then copies
+bundle Qt (xcb, wayland, offscreen platforms; Wayland shell integrations incl. layer-shell, wayland-egl, decorations,
+copied in by hand, with their libraries via `--deploy-deps-only`: `libQt6OpenGL`, `libwayland-egl`; svg; TLS; `libcom_err` and `libgpg-error` for the bundled Kerberos and libgcrypt, missing on minimal systems), then copies
 the KWin effect **untouched** from the Debian 13 `.deb` (it must link the system KWin and Qt when KWin loads it;
 `install-user` installs it, and it only loads where KWin is 6.3.6). Elsewhere the overlay engine draws the snow.
 Kept outside the image (as on every AppImage): glibc, libGL/EGL, fontconfig/freetype, X11/xcb core, libdbus.
@@ -81,17 +83,59 @@ Ubuntu 24.04 itself has Qt 6.4 and no KF6, so it gets no native package — the 
 
 ## Tests
 
-`./snowfall.sh test packages [name…]` (`tests/package/`):
+`./snowfall.sh test packages [name…]` (`tests/package/`). Everything runs in clean containers; nothing is installed on
+the build machine and nothing touches its display.
 
-- `clean-install.sh`: in a clean `<distro>` container, with apt/dnf/zypper/pacman: install (dependencies must
-  resolve from the distro's repositories) → files in place (effect in the system Qt plugin dir when present,
-  `share/snowfall/kwin-windows.js`, the GNOME Shell extension, no `/etc/xdg/autostart` entry) →
-  `snowfall --version`, `help`, `status --json` (exit 1 or 2 without a desktop) → install over itself → remove →
-  no file of the package and nothing named `*snowfall*` left in `/usr`. On Debian 13 it first installs the latest
-  published release and upgrades from it, when that is an older version.
-- `appimage-clean-run.sh`: the AppImage (extracted, no FUSE in containers) in clean `ubuntu:24.04`,
-  `fedora:latest`, `archlinux`, `debian:13` with only the base libraries any desktop has: `--version`, `help`,
-  `status --json` exit code.
+- `clean-install.sh` (+ `clean-install-inner.sh`): in a clean `<distro>` container, with apt/dnf/zypper/pacman:
+  1. **Upgrade.** Install the previous version, give it a person's data — `~/.config/snowfallrc` with non-default
+     values (density, flake size, theme, Ukrainian) and *Start at login* on (the entry `Autostart::setEnabled`
+     writes) — then install this package over it: `snowfall --version` is the new one, both files are untouched
+     byte for byte, the autostart entry still starts an existing program.
+  2. Files in place (effect in the system Qt plugin dir when present, `share/snowfall/kwin-windows.js`, the GNOME
+     Shell extension, no `/etc/xdg/autostart` entry); the Qt pieces the overlay loads by name (xcb and Wayland
+     platform plugins, LayerShellQt's `liblayer-shell.so`, `wayland-egl`) came with the dependencies, and `ldd`
+     finds every library; `snowfall --version`, `help`, `status --json` (exit 1 or 2 without a desktop).
+  3. **Render smoke** (`render-smoke.sh`), only after those checks so the test desktop's own dependencies cannot
+     hide a missing one: Xvfb + xfwm4 (compositor on), then a headless Sway (wlroots, pixman, layer shell);
+     `snowfall on`, then `snowfall stats` must report frames (`fps` > 0), flakes, `surface` `x11` / `layershell`
+     and `windowSource` `x11` / `sway`; `status --json` says snowing and in Ukrainian (the new version read the
+     person's settings); `snowfall quit` stops the daemon. Mesa's llvmpipe draws (`LIBGL_ALWAYS_SOFTWARE`).
+  4. **Downgrade.** The previous package over this one: refused (apt: "downgraded and -y was used without
+     --allow-downgrades", exit 100; zypper: keeps the newer one) or at least announced (dnf lists it under
+     "Downgrading:", pacman warns "downgrading package"), never silent; the new version is put back afterwards.
+     A package cannot forbid dnf or pacman to downgrade it; they do it only for a file named on the command line.
+  5. Install over itself → remove → no file of the package and nothing named `*snowfall*` left in `/usr`, and the
+     person's settings and autostart entry are still in the home folder.
+
+  **The previous version** (`previous.sh`): the newest published release older than `VERSION` from
+  `releases.txt` (sha256 pinned, downloaded once into `~/.cache/snowfall-build/releases/`) where one exists for the
+  distro — only Debian 13 has published `.deb`s. Everywhere else: this same tree built with a lowered version
+  (`1.4.1` → `1.4.0`, `1.5.0` → `1.4.99`; three parts, the app parses X.Y.Z) by `./snowfall.sh build distro <name>` from a copy of the tree, cached
+  in `~/.cache/snowfall-build/upgrade-from/<name>/` (delete it to rebuild; it never goes into `builds/`). Add each
+  new release's files to `releases.txt` once it is published.
+
+  Downloads of the package managers are kept in Docker volumes `snowfall-pkgcache-<name>` (the published 1.4.0 `.deb` still
+  depended on KWin: a clean Debian 13 fetches about 1 GB for it); free them with `docker volume rm $(docker volume ls -q -f
+  name=snowfall-pkgcache)`. `SNOWFALL_NO_PREVIOUS=1` skips the upgrade, `SNOWFALL_NO_RENDER=1` the render smoke,
+  `SNOWFALL_NO_PKGCACHE=1` the cache.
+- `appimage-clean-run.sh` (+ `appimage-inner.sh`): the AppImage (extracted, no FUSE in containers) in clean
+  `ubuntu:24.04`, `fedora:latest`, `archlinux`, `debian:13` with only the base libraries any desktop has:
+  `--version`, `help`, `status --json` exit code → the published AppImage older than this one (`releases.txt`)
+  in `~/Applications` with `install-user` done, settings and autostart as above → the new file replaces it (new
+  name, old file deleted, as the in-app updater does) and `install-user` runs again: `~/.local/bin/snowfall`, the
+  menu entry and the install manifest are of the new version, the settings are kept → the same render smoke with
+  the AppImage → `uninstall-user` removes the command and the menu entry, keeps the settings.
+  Known (not a packaging bug, reported as `KNOWN BUG` without failing): the autostart entry keeps the path of the
+  AppImage it was switched on from, so after an update that deleted that file it starts nothing until *Start at
+  login* is switched off and on again.
+- Windows (`./snowfall.sh test windows`, the VM): `tests/windows/e2e.sh` (an older build of this tree, desktop
+  checks) and `tests/windows/upgrade-release.sh` (+ `.ps1`): the published setup older than `VERSION`
+  (`releases.txt`) with non-default `%APPDATA%\Snowfall\snowfall.ini` → this setup over it keeps the settings, the
+  language and *Start with Windows*, `snowfall --version` is new, snow falls → an update with *Start with Windows*
+  switched off leaves it off → the published setup is refused over the newer one → uninstall keeps the settings →
+  the published portable zip with settings in `data\`, its files replaced by the new zip's: new version, `data\`
+  kept, `%APPDATA%` untouched. In the guest it uses `C:\snowfall\upgrade` only (plus Snowfall's own install and
+  settings folders); it starts and stops the VM by itself when run alone.
 
 ## GitHub Actions
 

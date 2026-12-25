@@ -77,11 +77,21 @@ pinned releases and checked by SHA-256.
 
 ```bash
 ./snowfall.sh build distros          # about 30–60 min the first time (images), then a few minutes per package
-./snowfall.sh test packages          # install / reinstall / remove each package in a clean container
+./snowfall.sh test packages          # each package in a clean container: upgrade, render smoke, downgrade, remove
 ```
 
 Expected: `==> Готово: builds/<file>` for each package, then `==> Усі перевірки пакетів пройшли`. A failing
-package: its log is `build/distros/<name>.log`. Builder images are `snowfall-build:<name>`; to free the disk:
+package: its log is `build/distros/<name>.log`.
+
+`test packages` per package, in a clean container of its distribution (details: [dev/packaging.md →
+Tests](dev/packaging.md#tests)): the previous version with custom settings and *Start at login* → this package over
+it keeps both → dependencies and files → snow really drawn on a headless X11 (xfwm4) and Wayland (Sway) desktop
+(`snowfall stats`: frames, flakes, surface, window source) → the older package is refused or announced, never
+silent → removal leaves only the person's settings. The previous version is the published release where one exists
+(Debian 13, AppImage; sha256 pinned in `tests/package/releases.txt`), otherwise the first run builds this tree with
+a lowered version (a few extra minutes per distribution, cached in `~/.cache/snowfall-build/upgrade-from/`).
+Expected per package: `ok: …` lines, no `FAIL:`. Downloaded distribution packages are cached in Docker volumes;
+to free the disk: `docker volume rm $(docker volume ls -q -f name=snowfall-pkgcache)`. Builder images are `snowfall-build:<name>`; to free the disk:
 `docker image rm $(docker images -q 'snowfall-build')`.
 
 **GitHub Actions** does the same on every push (`ci.yml`: Debian 13 + Windows) and for a tag `v*`
@@ -229,7 +239,11 @@ user (GUI tests run on its desktop).
 update keeps the settings, files, autostart, PATH, Start menu shortcut, the language → snow, a drift on a test
 window, shaking it off, snow on the taskbar (VM screenshots in `build/windows-e2e/`) → the CLI in English and
 Ukrainian → an older version is refused → uninstall keeps the settings → the portable version writes only to
-`data\`.
+`data\`. Then `tests/windows/upgrade-release.sh` repeats the update from the **published** release before this
+version (`tests/package/releases.txt`): settings, language and *Start with Windows* kept, *Start with Windows*
+switched off stays off after an update, the published setup is refused over the new one, uninstall keeps the
+settings, the portable zip updated by replacing its files keeps `data\`. It runs alone too
+(`tests/windows/upgrade-release.sh`, after `build windows`); expected last line: `Windows upgrade from <v>: OK`.
 
 ## Release
 
