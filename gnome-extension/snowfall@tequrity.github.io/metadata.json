@@ -1,0 +1,8 @@
+{
+  "uuid": "snowfall@tequrity.github.io",
+  "name": "Snowfall window positions",
+  "description": "Tells the Snowfall app where the windows are, so snow can settle on them. It draws nothing itself and has no settings.",
+  "shell-version": ["45", "46", "47", "48", "49", "50"],
+  "url": "https://github.com/tequrity/Snowfall",
+  "version": 1
+}

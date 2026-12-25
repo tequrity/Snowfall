@@ -64,3 +64,20 @@ if(SNOWFALL_BUILD_APP AND NOT WIN32)
     set_tests_properties(test_effectcontrol PROPERTIES ENVIRONMENT
         "QT_QPA_PLATFORM=offscreen;XDG_CONFIG_HOME=${CMAKE_BINARY_DIR}/test-config-dbus")
 endif()
+
+# Linux window sources for the overlay engine: parsers and EWMH rules against recorded fixtures, the KWin script and
+# the GNOME extension run against mocked shells. Live compositors: tests/sources/*.sh in the dev container.
+if(NOT WIN32 AND TARGET snowfallsources)
+    find_package(Qt6 REQUIRED COMPONENTS Qml)
+    add_executable(test_windowsources sources/test_windowsources.cpp)
+    target_link_libraries(test_windowsources PRIVATE snowfallsources Qt6::Qml Qt6::Test)
+    target_compile_definitions(test_windowsources PRIVATE
+        SNOWFALL_SOURCES_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/sources/fixtures"
+        SNOWFALL_GNOME_EXTENSION_JS="${CMAKE_SOURCE_DIR}/gnome-extension/snowfall@tequrity.github.io/extension.js")
+    add_test(NAME test_windowsources COMMAND test_windowsources)
+    set_tests_properties(test_windowsources PROPERTIES ENVIRONMENT
+        "QT_QPA_PLATFORM=offscreen;XDG_DATA_HOME=${CMAKE_BINARY_DIR}/test-data-sources;DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent")
+
+    add_executable(dump-windows sources/dump-windows.cpp)
+    target_link_libraries(dump-windows PRIVATE snowfallsources)
+endif()
