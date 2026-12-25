@@ -39,9 +39,13 @@ and how easily it shakes off. Every change applies immediately — there is noth
 <h3>How to update</h3>
 <ol>
 <li>Snowfall checks for a new version once a day (you can turn this off under <b>Updates</b>).</li>
-<li>When one exists, <b>Updates</b> shows <b>Update to …</b>. Click it: the package is downloaded, its checksum is checked,
-and the system asks for your password once.</li>
-<li>The snow restarts in the new version by itself. The AppImage opens the download page instead.</li>
+<li>When one exists, <b>Updates</b> shows <b>Update to …</b>. Click it: the package is downloaded, its checksum and
+signature are checked, and the system asks for your password once. The AppImage replaces itself without a password.</li>
+<li>The snow restarts in the new version by itself.</li>
+<li>With <b>Install updates automatically when no password is needed</b> the AppImage updates by itself after the
+daily check. System packages always need the password, so they are only announced.</li>
+<li>If there is no ready package for your system, or the release is not signed, <b>Download …</b> opens the release
+page instead and the line next to it says why.</li>
 </ol>
 
 <h3>If something goes wrong</h3>

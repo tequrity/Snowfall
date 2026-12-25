@@ -223,8 +223,8 @@ UpdateTarget thisTarget()
 {
     UpdateTarget t;
     t.kind = installKind();
+    t.os = readOsRelease(); // none on Windows (unless SNOWFALL_OS_RELEASE, in tests)
 #ifndef Q_OS_WIN
-    t.os = readOsRelease();
     t.appImage = qEnvironmentVariable("APPIMAGE");
 #endif
     return t;

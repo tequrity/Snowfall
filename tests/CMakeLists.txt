@@ -51,7 +51,7 @@ if(SNOWFALL_BUILD_APP)
     target_compile_definitions(test_updater PRIVATE SNOWFALL_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
     add_test(NAME test_updater COMMAND test_updater)
     if(WIN32)
-        set_tests_properties(test_updater PROPERTIES ENVIRONMENT "APPDATA=${CMAKE_BINARY_DIR}/test-config-updater;USERNAME=snowfall-test")
+        set_tests_properties(test_updater PROPERTIES ENVIRONMENT "APPDATA=${CMAKE_BINARY_DIR}/test-config-updater;USERNAME=snowfall-test;SNOWFALL_OS_RELEASE=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/os-release/debian13")
     else()
         set_tests_properties(test_updater PROPERTIES ENVIRONMENT
             "XDG_CONFIG_HOME=${CMAKE_BINARY_DIR}/test-config-updater;DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent;SNOWFALL_OS_RELEASE=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/os-release/debian13;APPIMAGE=")

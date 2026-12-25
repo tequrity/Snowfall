@@ -591,7 +591,9 @@ private Q_SLOTS:
         QFile n(target);
         QVERIFY(n.open(QIODevice::ReadOnly));
         QCOMPARE(n.readAll(), fresh);
+#ifndef Q_OS_WIN
         QVERIFY(QFileInfo(target).permissions() & QFileDevice::ExeOwner);
+#endif
         QVERIFY(!QFileInfo::exists(old));
         QCOMPARE(QDir(dir.path()).entryList(QDir::Files | QDir::Hidden), QStringList{name}); // no .part left
         // install-user runs again from the new file, with its own AppImage variables.
@@ -678,6 +680,9 @@ private Q_SLOTS:
     }
     void aReadOnlyAppImageOffersOnlyThePage()
     {
+#ifdef Q_OS_WIN
+        QSKIP("POSIX folder permissions");
+#endif
         QTemporaryDir dir;
         const QString path = dir.filePath(QStringLiteral("Snowfall-1.4.1-x86_64.AppImage"));
         QFile f(path);

@@ -91,6 +91,19 @@ Linux: settings window → writes `~/.config/snowfallrc` (debounced 150 ms) → 
 Windows: the settings window lives in the tray process; it writes `snowfall.ini` and calls the in-process backend,
 which hands the new Settings to the render thread. On/off is remembered as `Enabled` in the same file.
 
+## Updates
+
+`Updater` (`src/app/updater.*`) is shared by the settings window and the Windows tray. Trust comes from one place:
+`SHA256SUMS` signed with an offline Ed25519 key whose public half is compiled in (`src/app/releasesignature.*`,
+vendored Monocypher in `third_party/monocypher/`); a package is installed only if that signature verifies and the
+package hash matches. The asset is chosen per install kind: Windows installer/portable, Linux package owned by dpkg,
+rpm (dnf on Fedora, zypper on openSUSE) or pacman, picked by `/etc/os-release` with exact matches only (the effect is
+bound to the distribution's KWin ABI), or the AppImage, which is replaced in place. Anything without an exact,
+signed asset gets the download page with the reason. Side effects (pkexec, the new AppImage's `install-user`, the
+Windows installer) go through an injectable `ProcessRunner`, so tests run the whole flow against a local server
+without touching the system. `AutoInstallUpdates` installs silently only where no password is needed (Windows
+installer, AppImage). Details: `docs/dev/updates.md`, `docs/dev/release-signing.md`.
+
 ## Why nested KWin for development
 
 A crash inside an effect crashes `kwin_wayland`, i.e. the whole session. `tests/nested/run-nested.sh` starts a private
