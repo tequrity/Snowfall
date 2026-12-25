@@ -668,16 +668,162 @@ After installing, log out and back in.</source>
         <translation>Оновлення скасовано.</translation>
     </message>
     <message>
-        <source>The package could not be installed (apt exit code %1).</source>
-        <translation>Не вдалося встановити пакет (код apt %1).</translation>
-    </message>
-    <message>
         <source>Snowfall %1 is available</source>
         <translation>Доступний Снігопад %1</translation>
     </message>
     <message>
         <source>Click here, then “Update to %1” in the settings.</source>
         <translation>Клацніть тут, а потім «Оновити до %1» у налаштуваннях.</translation>
+    </message>
+    <message>
+        <source>
+Other desktops (GNOME, Sway, Hyprland, Xfce, …) and Plasma without the effect: a background process draws
+the snow over the windows. `snowfall on` starts it by itself.
+  snowfall daemon [--background]   run that process (the ❄ tray icon, if the desktop has a tray)
+  snowfall settings        open the settings window
+  snowfall quit            stop the background process
+  SNOWFALL_ENGINE=overlay|kwin-effect   choose the engine yourself
+</source>
+        <translation>
+Інші стільниці (GNOME, Sway, Hyprland, Xfce, …) і Plasma без ефекту: сніг поверх вікон малює фоновий
+процес. `snowfall on` запускає його сам.
+  snowfall daemon [--background]   запустити цей процес (значок ❄ у треї, якщо він є на стільниці)
+  snowfall settings        відкрити вікно налаштувань
+  snowfall quit            зупинити фоновий процес
+  SNOWFALL_ENGINE=overlay|kwin-effect   обрати рушій самостійно
+</translation>
+    </message>
+    <message>
+        <source>The KWin effect draws the snow on this desktop; the background process is not needed.</source>
+        <translation>На цьому робочому столі сніг малює ефект KWin; фоновий процес не потрібен.</translation>
+    </message>
+    <message>
+        <source>Install the extension</source>
+        <translation>Встановити розширення</translation>
+    </message>
+    <message>
+        <source>Start Snowfall at login</source>
+        <translation>Запускати Снігопад під час входу</translation>
+    </message>
+    <message>
+        <source>Install updates automatically when no password is needed</source>
+        <translation>Встановлювати оновлення автоматично, коли не потрібен пароль</translation>
+    </message>
+    <message>
+        <source>The portable version cannot replace its own folder while it runs: new versions are only announced.</source>
+        <translation>Портативна версія не може замінити власну теку, поки працює: про нові версії лише повідомляється.</translation>
+    </message>
+    <message>
+        <source>Installing a system package always asks for your password, so new versions are only announced.</source>
+        <translation>Встановлення системного пакета завжди потребує пароля, тож про нові версії лише повідомляється.</translation>
+    </message>
+    <message>
+        <source>Snowfall updated to %1</source>
+        <translation>Снігопад оновлено до %1</translation>
+    </message>
+    <message>
+        <source>Drawn by the KWin effect</source>
+        <translation>Малює ефект KWin</translation>
+    </message>
+    <message>
+        <source>Drawn by Snowfall over the windows (%1, windows: %2)</source>
+        <translation>Малює Снігопад поверх вікон (%1, вікна: %2)</translation>
+    </message>
+    <message>
+        <source>Drawn by Snowfall over the windows</source>
+        <translation>Малює Снігопад поверх вікон</translation>
+    </message>
+    <message>
+        <source>The GNOME Shell extension is installed. Log out and back in once — then snow piles up on windows too.</source>
+        <translation>Розширення GNOME Shell встановлено. Вийдіть і увійдіть знову (один раз) — тоді сніг ляже й на вікна.</translation>
+    </message>
+    <message>
+        <source>Snow lies only on the ground: GNOME does not tell other programs where windows are. A small GNOME Shell extension from Snowfall does.</source>
+        <translation>Сніг лежить лише на землі: GNOME не повідомляє іншим програмам, де вікна. Це робить невелике розширення GNOME Shell від Снігопаду.</translation>
+    </message>
+    <message>
+        <source>Done. Log out and back in once — then snow piles up on windows too.</source>
+        <translation>Готово. Вийдіть і увійдіть знову (один раз) — тоді сніг ляже й на вікна.</translation>
+    </message>
+    <message>
+        <source>Snow is falling. The ❄ icon in the panel: a click turns the snow on and off, a right click opens the menu and settings.</source>
+        <translation>Сніг іде. Значок ❄ на панелі: клік вмикає й вимикає сніг, правий клік відкриває меню й налаштування.</translation>
+    </message>
+    <message>
+        <source>Start at login</source>
+        <translation>Запускати під час входу</translation>
+    </message>
+    <message>
+        <source>The portable version cannot replace its own folder while it runs, so the download page opens instead.</source>
+        <translation>Портативна версія не може замінити власну теку, поки працює, тому відкриється сторінка завантаження.</translation>
+    </message>
+    <message>
+        <source>The AppImage file or its folder is not writable, so the download page opens instead.</source>
+        <translation>Файл AppImage або його тека недоступні для запису, тому відкриється сторінка завантаження.</translation>
+    </message>
+    <message>
+        <source>The release has no package for this system, so the download page opens instead.</source>
+        <translation>У випуску немає пакета для цієї системи, тому відкриється сторінка завантаження.</translation>
+    </message>
+    <message>
+        <source>This release is not signed, so it cannot be installed from here: the download page opens instead.</source>
+        <translation>Цей випуск не підписано, тому встановити його звідси не можна: відкриється сторінка завантаження.</translation>
+    </message>
+    <message>
+        <source>The release signature is not valid, so it cannot be installed from here: the download page opens instead.</source>
+        <translation>Підпис випуску недійсний, тому встановити його звідси не можна: відкриється сторінка завантаження.</translation>
+    </message>
+    <message>
+        <source>Could not download the release signature, so the download page opens instead.</source>
+        <translation>Не вдалося завантажити підпис випуску, тому відкриється сторінка завантаження.</translation>
+    </message>
+    <message>
+        <source>The update is not signed by Snowfall (signature check failed). Nothing was installed.</source>
+        <translation>Оновлення не підписане Снігопадом (перевірка підпису не пройшла). Нічого не встановлено.</translation>
+    </message>
+    <message>
+        <source>This copy of Snowfall cannot install updates by itself.</source>
+        <translation>Ця копія Снігопаду не може встановлювати оновлення сама.</translation>
+    </message>
+    <message>
+        <source>The package could not be installed (%1 exit code %2).</source>
+        <translation>Не вдалося встановити пакет (%1, код виходу %2).</translation>
+    </message>
+    <message>
+        <source>Could not replace the AppImage: %1</source>
+        <translation>Не вдалося замінити AppImage: %1</translation>
+    </message>
+    <message>
+        <source>Snowfall %1 is downloaded, but refreshing the installation in the home folder failed. Run: %2 install-user</source>
+        <translation>Снігопад %1 завантажено, але оновити встановлення в домашній теці не вдалося. Виконайте: %2 install-user</translation>
+    </message>
+    <message>
+        <source>OpenGL is not available</source>
+        <translation>OpenGL недоступний</translation>
+    </message>
+    <message>
+        <source>The snow window type “%1” needs a Wayland session.</source>
+        <translation>Тип вікна снігу «%1» потребує сеансу Wayland.</translation>
+    </message>
+    <message>
+        <source>This build of Snowfall cannot draw on Wayland without KWin (LayerShellQt is missing).</source>
+        <translation>Ця збірка Снігопаду не вміє малювати у Wayland без KWin (немає LayerShellQt).</translation>
+    </message>
+    <message>
+        <source>The snow window type “%1” needs X11 or XWayland.</source>
+        <translation>Тип вікна снігу «%1» потребує X11 або XWayland.</translation>
+    </message>
+    <message>
+        <source>Unknown SNOWFALL_SURFACE value: %1 (use layershell or x11).</source>
+        <translation>Невідоме значення SNOWFALL_SURFACE: %1 (layershell або x11).</translation>
+    </message>
+    <message>
+        <source>Snow cannot be drawn on this display (%1).</source>
+        <translation>На цьому дисплеї сніг намалювати неможливо (%1).</translation>
+    </message>
+    <message>
+        <source>The desktop has no compositor, so a transparent snow window is impossible. Turn on compositing in the window manager&apos;s settings (or start one, e.g. picom).</source>
+        <translation>На робочому столі немає композитора, тому прозоре вікно зі снігом неможливе. Увімкніть композитинг у налаштуваннях віконного менеджера (або запустіть його, напр. picom).</translation>
     </message>
 </context>
 </TS>

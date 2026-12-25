@@ -318,7 +318,7 @@ cmd_translations() {
   local bin=/usr/lib/qt6/bin ts="$ROOT/translations/snowfall_uk.ts" left
   [[ -x $bin/lupdate ]] || die "немає lupdate: sudo apt install qt6-l10n-tools"
   "$bin/lupdate" -locations none -no-obsolete -source-language en -target-language uk \
-    "$ROOT/src/app" "$ROOT/src/windows" "$ROOT/src/core" -ts "$ts"
+    "$ROOT/src/app" "$ROOT/src/windows" "$ROOT/src/core" "$ROOT/src/linux" -ts "$ts"
   left=$(grep -c 'type="unfinished"' "$ts" || true)
   ((left == 0)) || die "неперекладених рядків: $left — перекладіть їх у $ts (Qt Linguist або вручну)"
   say "Усі рядки перекладено"
