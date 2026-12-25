@@ -40,7 +40,7 @@ usage() {
                                           windows — інсталятор .exe і портативний .zip (у віртуальній Windows),
                                           all — усе
   ./snowfall.sh dev                       вкладений KWin у вікні з ефектом із build/ + вікно налаштувань
-  ./snowfall.sh test [--nested|--overlay|soak|perf|windows|packages [назва…]|updates [назва…]]
+  ./snowfall.sh test [--nested|--overlay|soak|perf|windows|packages [назва…]|updates [назва…]|release]
                                           юніт-тести; --nested — ще й смоук-тест у вкладеному KWin;
                                           --overlay [x11|sway|kwin|multimon-x11|multimon-sway|multimon-kwin|hyprland]
                                             — рушій-оверлей у контейнері (Docker); hyprland — у віртуальній
@@ -51,7 +51,8 @@ usage() {
                                           windows — збірка, тести й перевірка інсталятора у віртуальній Windows;
                                           packages — встановлення пакетів із builds/ у чистих контейнерах;
                                           updates — самооновлення з фальшивого GitHub у контейнерах
-                                          (appimage debian13 ubuntu26.04 fedora44 tumbleweed arch)
+                                          (appimage debian13 ubuntu26.04 fedora44 tumbleweed arch);
+                                          release — усе перед релізом, кожен e2e 5 разів без повторів
   ./snowfall.sh screenshots               перезняти скріни для README і посібника (docs/guides/img, англійською)
   ./snowfall.sh translations              оновити translations/snowfall_uk.ts з коду й перевірити, що все перекладено
   ./snowfall.sh release <версія>          підняти версію, додати розділ у CHANGELOG.md, зібрати все
@@ -472,8 +473,77 @@ cmd_build() {
   esac
 }
 
+# The release gate: everything that must be green before a tag. Unlike CI it never retries — every end-to-end suite
+# runs SNOWFALL_RELEASE_RUNS times (default 5) and one failure fails the gate, so timing bugs can't hide behind
+# "flaky". Long: about an hour and a half; needs Docker, /dev/kvm, the Windows VM and the host GPU (nested KWin only).
+# SNOWFALL_RELEASE_SKIP="windows perf-gpu …" leaves steps out (they are listed as skipped at the end).
+cmd_test_release() {
+  local runs=${SNOWFALL_RELEASE_RUNS:-5} failed=() skipped=() i t
+  step() { # step <name> <command…>
+    local name=$1; shift
+    if [[ " ${SNOWFALL_RELEASE_SKIP:-} " == *" $name "* ]]; then skipped+=("$name"); return; fi
+    say "[release] $name"
+    if ("$@"); then say "[release] $name: OK"; else failed+=("$name"); printf '\033[1;31m[release] %s: FAILED\033[0m\n' "$name" >&2; fi
+  }
+  hygiene() {
+    local bad
+    bad=$(git -C "$ROOT" ls-files | grep -E '^(secrets/|\.claude/|AGENTS\.md$|CLAUDE\.md$|HANDOFF\.md$|concept\.md$|docs/decisions\.md$|builds/)|\.(pem|key|p12|jks|keystore)$' || true)
+    [[ -z $bad ]] || { echo "tracked files that must stay local: $bad" >&2; return 1; }
+    # Words that must not appear in public files (other projects' names, personal data): one per line in a local file
+    # outside the repository, so the list itself is never published.
+    local words=${SNOWFALL_FORBIDDEN_WORDS:-$HOME/.runtime/snowfall/forbidden-words}
+    if [[ -s $words ]]; then
+      bad=$(git -C "$ROOT" grep -il -F -f "$words" HEAD -- . || true)
+      [[ -z $bad ]] || { echo "forbidden words in: $bad" >&2; return 1; }
+    else
+      echo "note: no $words, the forbidden-words check is skipped" >&2
+    fi
+    git -C "$ROOT" diff --quiet HEAD || { echo "uncommitted changes: the gate checks what will be tagged" >&2; return 1; }
+    grep -q "^## \[$VERSION\]" "$ROOT/CHANGELOG.md" || { echo "CHANGELOG.md has no $VERSION section" >&2; return 1; }
+    ! grep -q 'TODO' <(sed -n "/^## \[$VERSION\]/,/^## \[/p" "$ROOT/CHANGELOG.md") || { echo "CHANGELOG $VERSION has a TODO" >&2; return 1; }
+  }
+  translations() { cmd_translations; }
+  repeat() { for ((i = 1; i <= runs; i++)); do say "  run $i/$runs: $*"; "$@" || return 1; done; }
+  overlay_all() { local t; for t in x11 sway kwin multimon-x11 multimon-sway multimon-kwin hyprland; do repeat "$ROOT/tests/overlay/run.sh" "$t" || return 1; done; }
+  sources_all() { repeat "$ROOT/tests/sources/container.sh" all; }
+  # Test-only code must never reach a package: the updater e2e build trusts a key from the environment.
+  no_test_build() {
+    local f hit=0
+    for f in "$ROOT"/builds/*"$VERSION"*; do
+      [[ -f $f ]] || continue
+      case $f in
+        *.deb) dpkg-deb --fsys-tarfile "$f" | tar -xO ./usr/bin/snowfall 2>/dev/null ;;
+        *.AppImage) cat "$f" ;;
+        *.rpm) rpm2cpio "$f" 2>/dev/null | cpio -i --to-stdout ./usr/bin/snowfall 2>/dev/null ;;
+        *.pkg.tar.zst) tar --zstd -xOf "$f" usr/bin/snowfall 2>/dev/null ;;
+        *.zip) unzip -p "$f" '*/snowfall.exe' 2>/dev/null ;;
+        *.exe) cat "$f" ;;
+        *) continue ;;
+      esac | grep -aq 'SNOWFALL_TEST_RELEASE_KEY' && { echo "test build inside $f" >&2; hit=1; }
+    done
+    return $hit
+  }
+  step hygiene hygiene
+  step translations translations
+  step unit cmd_test
+  step soak cmd_test soak
+  step overlay overlay_all
+  step sources sources_all
+  step updates cmd_test updates
+  step perf-cpu cmd_test perf cpu
+  step perf-gpu cmd_test perf gpu
+  step build cmd_build all
+  step no-test-build no_test_build
+  step packages cmd_test packages
+  step windows cmd_test windows
+  ((${#skipped[@]})) && say "[release] skipped: ${skipped[*]}"
+  if ((${#failed[@]})); then die "release gate FAILED: ${failed[*]}"; fi
+  say "[release] all green for $VERSION"
+}
+
 cmd_test() {
   if [[ ${1:-} == windows ]]; then build_windows e2e; return; fi
+  if [[ ${1:-} == release ]]; then cmd_test_release; return; fi
   if [[ ${1:-} == packages ]]; then shift; cmd_test_packages "$@"; return; fi
   if [[ ${1:-} == updates ]]; then shift; cmd_test_updates "$@"; return; fi
   if [[ ${1:-} == soak ]]; then

@@ -105,3 +105,25 @@ pick surfaces with arguments (`tests/perf/overlay-gpu.sh gpu x11`). Results: a `
 on an idle machine (other builds and tests running in parallel raise the CPU share), then profile the daemon
 (`perf top -p <pid>` in the nested session). `renderer is software` in gpu mode: the nested KWin could not use the
 GPU (check `build/perf-gpu/kwin.log`).
+
+## Release gate (`./snowfall.sh test release`)
+
+Run before every tag; the release is published only when it ends with `all green`. Unlike CI it never retries:
+every end-to-end suite runs `SNOWFALL_RELEASE_RUNS` times (default 5) and a single failure fails the gate — a
+"flaky" test is a timing bug until proven otherwise (the X11 late-window-manager bug hid behind a CI retry).
+
+| Step | What |
+|---|---|
+| `hygiene` | no secrets, keys, `builds/` or local dev files tracked; no forbidden words (other projects' names, personal paths) — the list is the local file `~/.runtime/snowfall/forbidden-words`, one per line, never committed; tree committed; `CHANGELOG.md` has the version without TODO |
+| `translations` | every UI string has a Ukrainian translation |
+| `unit`, `soak` | ctest, and the long physics runs |
+| `overlay` | x11, sway, kwin, multimon-x11/sway/kwin, hyprland — each N times |
+| `sources` | window-source suites against live compositors, N times |
+| `updates` | updater end-to-end against a fake GitHub, every package kind |
+| `perf-cpu`, `perf-gpu` | overlay CPU share and fps in a container (llvmpipe) and in a nested KWin on the GPU |
+| `build`, `no-test-build` | every package; none of them contains the updater test build |
+| `packages` | clean install, upgrade from the previous release, render smoke, per distribution |
+| `windows` | build, unit tests, end-to-end and installer checks in the Windows VM |
+
+`SNOWFALL_RELEASE_SKIP="windows perf-gpu"` leaves steps out; they are listed as skipped and the release notes must
+say what was not checked. Takes about an hour and a half.
