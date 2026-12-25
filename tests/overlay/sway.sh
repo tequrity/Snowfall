@@ -45,7 +45,9 @@ B=$(bright "$WORK/before.png" 0 0 580 760)
 check "${N:-0} > ${B:-0} + 40" && ok "the layer-shell surface shows flakes ($B -> $N bright px)" || fail "no flakes in the screenshot ($B -> $N)"
 V=$(field 'sum(w["volume"] for w in d["windows"] if w["caption"]=="target")')
 check "${V:-0} > 0" && ok "drift on the floating window (volume $V)" || fail "no drift on the window: $(stats)"
-for i in $(seq 24); do swaymsg "[title=\"^target\$\"] move position $((600 + (i % 2) * 110)) 220" >/dev/null; sleep 0.03; done
+# A hand shake is irregular: offsets vary, so a source that samples the window at a steady rate cannot miss the
+# motion by seeing it at the same spot every time (a strict two-point alternation aliased with the 33 ms refresh).
+for d in 0 110 30 95 10 120 45 85 0 105 20 115 55 90 5 100 35 120 15 80 0 110 40 95; do swaymsg "[title=\"^target\$\"] move position $((600 + d)) 220" >/dev/null; sleep 0.03; done
 sleep 1.5
 V2=$(field 'sum(w["volume"] for w in d["windows"] if w["caption"]=="target")')
 check "${V2:-0} < ${V:-0} * 0.5" && ok "shaking removed snow ($V -> $V2)" || fail "shake left too much snow ($V -> $V2)"

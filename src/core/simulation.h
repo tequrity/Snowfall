@@ -60,6 +60,8 @@ struct Flake {
     bool loose = false;
     float breakIn = 0; // a shaken-off clump breaks into powder after this many seconds (0 = not a clump)
     int home = 0; // screen index it respawns on
+    // Loose snow shaken off a window falls down in front of it and never lands back on that window (0 = none).
+    std::uint64_t from = 0;
 };
 
 /// A horizontal interval of a window's top edge that is not covered by windows above.
@@ -158,8 +160,9 @@ private:
     void rebuildPool();
     Flake makeFlake(int screen, bool anywhere);
     void respawn(Flake &f);
-    bool spawnLoose(double gx, double gy, double volume, double vx, double vy);
-    void spill(const std::vector<Spill> &spills, double originX, double originY, double vx, double vy);
+    bool spawnLoose(double gx, double gy, double volume, double vx, double vy, std::uint64_t from = 0);
+    void spill(const std::vector<Spill> &spills, double originX, double originY, double vx, double vy,
+               std::uint64_t from = 0);
     void computeVisibility();
     double bottomAt(double x, int home) const;
     bool roomAbove(const Rect &r) const;

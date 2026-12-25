@@ -41,6 +41,8 @@ All notable changes to Snowfall. Versions follow [semver](https://semver.org/).
 - Tests: snow conservation and the other physics rules are checked on hundreds of random desktops and over 30
   simulated minutes; a performance gate measures the overlay engine's CPU share and frame rate
   (`./snowfall.sh test soak`, `./snowfall.sh test perf`, see `docs/dev/testing.md`).
+- Fixed: *Shake all* left about two thirds of the snow on the windows: the snow thrown up fell back onto the same
+  window. Shaken snow now falls down in front of the window it came off.
 - What to do differently: after updating from 1.4.x run `snowfall restart` once (the update button does it for
   you). On GNOME, install the extension from the settings window to get drifts on windows.
 

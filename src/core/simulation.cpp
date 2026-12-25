@@ -155,7 +155,7 @@ void Simulation::respawn(Flake &f)
     f = makeFlake(f.home, false);
 }
 
-bool Simulation::spawnLoose(double gx, double gy, double volume, double vx, double vy)
+bool Simulation::spawnLoose(double gx, double gy, double volume, double vx, double vy, std::uint64_t from)
 {
     if (m_looseCount >= Simulation::MaxLoose || volume <= 0) {
         if (volume > 0) {
@@ -179,6 +179,7 @@ bool Simulation::spawnLoose(double gx, double gy, double volume, double vx, doub
         f.alpha = static_cast<float>(0.6 + 0.3 * u(m_rng));
     }
     f.volume = static_cast<float>(volume);
+    f.from = from;
     f.x = gx + (u(m_rng) - 0.5) * 3.0;
     f.y = gy - u(m_rng) * 3.0;
     f.vx = vx * 0.7 + (u(m_rng) - 0.5) * 80.0;
@@ -206,7 +207,8 @@ bool Simulation::spawnLoose(double gx, double gy, double volume, double vx, doub
     return true;
 }
 
-void Simulation::spill(const std::vector<Spill> &spills, double originX, double originY, double vx, double vy)
+void Simulation::spill(const std::vector<Spill> &spills, double originX, double originY, double vx, double vy,
+                       std::uint64_t from)
 {
     std::uniform_real_distribution<double> u(0.0, 1.0);
     for (const Spill &s : spills) {
@@ -228,7 +230,7 @@ void Simulation::spill(const std::vector<Spill> &spills, double originX, double 
         }
         m_budget.rounding += whole * unit - volume;
         for (int i = 0; i < whole; ++i) {
-            spawnLoose(originX + s.x, originY - s.height * u(m_rng), unit, vx, vy);
+            spawnLoose(originX + s.x, originY - s.height * u(m_rng), unit, vx, vy, from);
         }
     }
 }
@@ -387,7 +389,7 @@ bool Simulation::tryLand(Flake &f, double prevBottom)
     // Windows, topmost first: a flake hits the highest surface it crosses.
     for (auto it = m_order.rbegin(); it != m_order.rend(); ++it) {
         WindowState &st = m_windows[*it];
-        if (!st.collects) {
+        if (!st.collects || (f.loose && f.from == *it)) {
             continue;
         }
         if (f.x < st.rect.x || f.x >= st.rect.right()) {
@@ -488,7 +490,7 @@ void Simulation::step(double dt)
                         m_flakes[i].volume = static_cast<float>(part * (3 - k));
                         break;
                     }
-                    spawnLoose(cx, cy, part, cvx / 0.7, cvy / 0.7);
+                    spawnLoose(cx, cy, part, cvx / 0.7, cvy / 0.7, m_flakes[i].from);
                     Flake &g = m_flakes.back();
                     if (g.breakIn > 0) { // a grain is never a clump again
                         g.breakIn = 0;
@@ -525,7 +527,7 @@ void Simulation::step(double dt)
             st.shake.update(st.rect.x, st.rect.y, dt);
             const double frac = st.shake.shakeFraction(m_settings.shakeSensitivity, dt);
             if (frac > 0) {
-                spill(st.drift.shake(frac), st.rect.x, st.rect.y, st.shake.velocityX(), st.shake.velocityY());
+                spill(st.drift.shake(frac), st.rect.x, st.rect.y, st.shake.velocityX(), st.shake.velocityY(), id);
             }
         }
         spill(st.drift.settle(dt, m_settings.maxDriftHeight), st.rect.x, st.rect.y, 0, 0);
@@ -553,7 +555,7 @@ void Simulation::meltDrift(Drift &d, double dt, double rate)
 void Simulation::shakeAll()
 {
     for (auto &[id, st] : m_windows) {
-        spill(st.drift.shake(1.0), st.rect.x, st.rect.y, 0, -60);
+        spill(st.drift.shake(1.0), st.rect.x, st.rect.y, 0, -60, id);
     }
 }
 

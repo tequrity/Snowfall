@@ -398,6 +398,22 @@ private Q_SLOTS:
         QVERIFY(below > 0);
         QVERIFY2(below <= above * 1.05, qPrintable(QStringLiteral("shaken %1, landed %2").arg(above).arg(below)));
     }
+    void shakeAllLeavesTheWindowsClean()
+    {
+        // "Shake all" throws the snow up a little; it falls down in front of the window instead of landing back on
+        // it (with the 1.5 snow-conservation fixes about half of it used to come back, so the button barely helped).
+        Simulation sim(19);
+        sim.configure(denseSettings());
+        sim.setScreens({screen(0, 1600, 900)});
+        sim.setWindows({{1, {600, 220, 400, 300}, true, true}});
+        run(sim, 20);
+        const double before = sim.drift(1)->totalVolume();
+        QVERIFY(before > 0);
+        sim.shakeAll();
+        run(sim, 0.5);
+        const double after = sim.drift(1)->totalVolume();
+        QVERIFY2(after < before * 0.15, qPrintable(QStringLiteral("before %1, after shake all %2").arg(before).arg(after)));
+    }
     void clearAllRemovesEverySnowPile()
     {
         Simulation sim(16);
