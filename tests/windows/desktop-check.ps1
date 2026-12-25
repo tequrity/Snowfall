@@ -8,8 +8,28 @@ $form.StartPosition = 'Manual'
 $form.Location = New-Object Drawing.Point(330, 260)
 $form.Size = New-Object Drawing.Size(620, 330)
 $form.BackColor = [Drawing.Color]::FromArgb(40, 44, 52)
+# The e2e settings collect snow only on the active window (AccumulateMode=2, see e2e.ps1 install-old): other
+# windows on the shared VM desktop (a console of another job, a leftover Notepad) then neither catch the snow above
+# the test window nor change what lands on it. On top, so that a window popping up does not cover its top edge.
+$form.TopMost = $true
 $form.Show()
-$form.Activate()
+Add-Type @'
+using System; using System.Runtime.InteropServices;
+public static class E2eFocus {
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+    [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+}
+'@
+# Windows lets a background process take the focus only right after input: a harmless Alt tap.
+function Focus {
+    if ([E2eFocus]::GetForegroundWindow() -eq $form.Handle) { return }
+    [E2eFocus]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero)
+    [E2eFocus]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero)
+    [E2eFocus]::SetForegroundWindow($form.Handle) | Out-Null
+    $form.Activate()
+}
+Focus
 
 function Pump([double]$seconds) {
     $sw = [Diagnostics.Stopwatch]::StartNew()
@@ -20,7 +40,8 @@ function WaitFor([string]$marker, [int]$max = 180) {
     while (-not (Test-Path "$Out\$marker") -and $sw.Elapsed.TotalSeconds -lt $max) { Pump 0.2 }
 }
 
-Pump 45 # snow piles up on the window
+for ($i = 0; $i -lt 45; $i++) { Focus; Pump 1 } # snow piles up on the window (keep it the active one)
+Set-Content "$Out\foreground.txt" ([E2eFocus]::GetForegroundWindow() -eq $form.Handle)
 cmd /c "`"$Cli`" stats > `"$Out\stats-before.json`""
 New-Item "$Out\ready-for-shot" -ItemType File -Force | Out-Null
 WaitFor 'shot-done'

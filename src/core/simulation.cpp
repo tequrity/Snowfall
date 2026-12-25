@@ -346,7 +346,9 @@ bool Simulation::roomAbove(const Rect &r) const
 bool Simulation::tryLand(Flake &f, double prevBottom)
 {
     const double bottom = f.y + f.r * 0.5;
-    const double gain = m_settings.accumulation;
+    // The accumulation multiplier is for fresh snow only: a loose grain is snow that came off a drift and already
+    // carries its real volume (multiplied again, a full or shaken window would feed the ones below many times over).
+    const double gain = f.loose && m_settings.accumulation > 0 ? 1.0 : m_settings.accumulation;
     // Windows, topmost first: a flake hits the highest surface it crosses.
     for (auto it = m_order.rbegin(); it != m_order.rend(); ++it) {
         WindowState &st = m_windows[*it];

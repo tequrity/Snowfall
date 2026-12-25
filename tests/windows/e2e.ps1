@@ -45,10 +45,11 @@ switch ($Phase) {
         Check (-not (Test-Path $app)) 'чиста система: Снігопад не встановлено'
     }
     'install-old' {
-        # An "older version" already in use, with the person's own settings: snow piles up fast for the test.
+        # An "older version" already in use, with the person's own settings: snow piles up fast for the test, and
+        # only on the active window (the test window; foreign windows on the VM desktop would shield it from above).
         New-Item -ItemType Directory -Force (Split-Path $ini) | Out-Null
         # Without a BOM, as the program writes it (Set-Content -Encoding utf8 adds one in PowerShell 5).
-        [IO.File]::WriteAllText($ini, "[General]`r`nConfigVersion=1`r`nDensity=500`r`nFallSpeed=2.5`r`nAccumulation=5`r`nMaxDriftHeight=40`r`nMeltRate=0`r`nShakeSensitivity=0.8`r`n")
+        [IO.File]::WriteAllText($ini, "[General]`r`nConfigVersion=1`r`nDensity=500`r`nFallSpeed=2.5`r`nAccumulation=5`r`nMaxDriftHeight=40`r`nMeltRate=0`r`nShakeSensitivity=0.8`r`nAccumulateMode=2`r`n")
         $r = Interactive "$out\Snowfall-1.0.0-windows-setup.exe" '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
         Check ($r -eq 0) "встановлення старої версії (код $r)"
         Check ((InstalledVersion) -eq '1.0.0') "встановлено 1.0.0 ($(InstalledVersion))"
@@ -78,7 +79,7 @@ switch ($Phase) {
     'desktop-result' {
         $before = Get-Content "$e2e\stats-before.json" -Raw | ConvertFrom-Json
         $after = Get-Content "$e2e\stats-after.json" -Raw | ConvertFrom-Json
-        Write-Output ("renderer={0} fps={1:N0} flakes={2}" -f $before.renderer, $before.fps, $before.flakes)
+        Write-Output ("renderer={0} fps={1:N0} flakes={2} loose={3} test window active={4}" -f $before.renderer, $before.fps, $before.flakes, $before.loose, (Get-Content "$e2e\foreground.txt" -ErrorAction SilentlyContinue))
         $w0 = $before.windows | Where-Object caption -eq 'Snowfall e2e'
         $w1 = $after.windows | Where-Object caption -eq 'Snowfall e2e'
         $v0 = if ($w0) { $w0.volume } else { 0 }

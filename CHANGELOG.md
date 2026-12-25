@@ -2,6 +2,15 @@
 
 All notable changes to Snowfall. Versions follow [semver](https://semver.org/).
 
+## [1.4.1] — 2026-12-25
+
+- Fixed: a window that had reached the maximum drift height let the extra snow fall straight through itself onto
+  the windows below, so a window under a big snowy one filled up again within seconds after being shaken clean.
+  The extra snow now slides off the ends of the full window.
+- Fixed: snow that came off a drift (shaken off, slid off) was multiplied by *Accumulation speed* again when it
+  landed, so it grew several times over on the next window.
+- Update: Snowfall 1.4.0 offers this version under **Updates** (Windows installer, Linux `.deb`).
+
 ## [1.4.0] — 2026-12-25
 
 - **Snowfall for Windows 10 and 11**, with the same snow, drifts and shaking as on Linux:

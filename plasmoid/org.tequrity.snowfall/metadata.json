@@ -9,7 +9,7 @@
     "Authors": [{ "Name": "tequrity" }],
     "Category": "Fun and Games",
     "License": "Proprietary",
-    "Version": "1.4.0"
+    "Version": "1.4.1"
   },
   "KPackageStructure": "Plasma/Applet",
   "X-Plasma-API-Minimum-Version": "6.0"

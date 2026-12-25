@@ -175,11 +175,13 @@ std::vector<Spill> Drift::settle(double dt, double maxH)
             }
         }
     }
+    // A full drift takes no more: the excess slides off the nearer end. Dropping it where it lay would start it
+    // below the drift's surface, so it fell through the window onto whatever lies beneath.
     for (int i = 0; i < n; ++i) {
         if (m_h[i] > maxH) {
             const double off = m_h[i] - maxH;
             m_h[i] = static_cast<float>(maxH);
-            spills.push_back({(i + 0.5) * ColumnWidth, off});
+            spills.push_back({i < n / 2 ? -ColumnWidth : m_width + ColumnWidth, off});
         }
     }
     return spills;

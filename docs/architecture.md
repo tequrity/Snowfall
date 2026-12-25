@@ -8,10 +8,12 @@ src/core/     pure logic, no KWin / OpenGL / Win32 — unit tested
   settings    Settings ⇄ a SettingsStore (KConfigStore: ~/.config/snowfallrc; QSettingsStore: snowfall.ini), ranges, migrations
   i18n.h      I18n::tr — every user-visible text, one translation context "snowfall"
   wind        smooth swing + random gusts (strength, gustiness, direction)
-  drift       per-edge heightmap in 2 px columns: add, settle (diffusion + angle of repose + end caps), melt, shake
+  drift       per-edge heightmap in 2 px columns: add, settle (diffusion + angle of repose + end caps), melt, shake;
+              snow above the max height slides off the nearer end (never through the window)
   shake       window position → smoothed velocity/acceleration → fraction of the drift that comes off
   simulation  flakes (3 depth layers + loose snow), screens, windows in stacking order, visibility of top edges,
-              landing, ground drifts, spills
+              landing, ground drifts, spills (loose snow lands with its real volume; the Accumulation
+              multiplier applies to fresh flakes only)
 src/effect/   loader.cpp → snowfall.so (what KWin loads; opens the newest libsnowfall-effect-<ver>.so on every load)
               impl.cpp + the rest → libsnowfall-effect-<ver>.so (the effect itself, -Bsymbolic, hidden visibility)
   snowfalleffect  feeds Simulation from KWin (outputs, stackingOrder, active window, fullscreen, the bottom

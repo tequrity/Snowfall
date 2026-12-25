@@ -307,6 +307,44 @@ private Q_SLOTS:
         QVERIFY(sim.drift(1) != nullptr);
         QVERIFY(sim.drift(1)->totalVolume() >= v * 0.99);
     }
+    // A full drift sheds new snow off its ends: before, the excess dropped from the base of the drift, fell
+    // through the window and piled up (multiplied again) on the window below it.
+    void fullDriftDoesNotFunnelSnowOntoTheWindowBelow()
+    {
+        Simulation sim(17);
+        Settings s = denseSettings();
+        s.accumulation = 5;
+        s.maxDriftHeight = 8;
+        sim.configure(s);
+        sim.setScreens({screen(0, 1600, 900)});
+        // B lies lower than A's top edge and inside its width: A's drift shields it from the falling snow.
+        sim.setWindows({{1, {100, 200, 1000, 500}, true, true}, {2, {350, 450, 500, 200}, true, true}});
+        run(sim, 20); // the flakes spread over the screen at the start have landed; from now on all come from above
+        const double start = sim.drift(2) ? sim.drift(2)->totalVolume() : 0.0;
+        run(sim, 30);
+        QVERIFY(sim.drift(1)->maxHeight() > 7.0);
+        const double below = (sim.drift(2) ? sim.drift(2)->totalVolume() : 0.0) - start;
+        QVERIFY2(below < sim.drift(1)->totalVolume() * 0.01, qPrintable(QStringLiteral("window below got %1").arg(below)));
+    }
+    // Shaken-off snow already carries its real volume: landing again must not multiply it by the accumulation.
+    void shakenSnowIsNotMultipliedWhenItLandsAgain()
+    {
+        Simulation sim(18);
+        Settings s = denseSettings();
+        s.accumulation = 5;
+        sim.configure(s);
+        sim.setScreens({screen(0, 1600, 900)});
+        sim.setWindows({{1, {100, 200, 1000, 500}, true, true}, {2, {350, 450, 500, 200}, true, true}});
+        run(sim, 20); // the flakes spread over the screen at the start have landed; from now on all come from above
+        const double above = sim.drift(1)->totalVolume();
+        QVERIFY(above > 0);
+        const double start = sim.drift(2) ? sim.drift(2)->totalVolume() : 0.0;
+        sim.shakeAll(); // A's snow comes off as powder and falls onto B
+        run(sim, 5);
+        const double below = (sim.drift(2) ? sim.drift(2)->totalVolume() : 0.0) - start;
+        QVERIFY(below > 0);
+        QVERIFY2(below <= above * 1.05, qPrintable(QStringLiteral("shaken %1, landed %2").arg(above).arg(below)));
+    }
     void clearAllRemovesEverySnowPile()
     {
         Simulation sim(16);

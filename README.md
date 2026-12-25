@@ -9,7 +9,7 @@
 
 ![Plasma 6.3](https://img.shields.io/badge/KDE_Plasma-6.3_Wayland-1d99f3?logo=kde&logoColor=white)
 ![Windows](https://img.shields.io/badge/Windows-10_·_11-0078d4)
-![Version](https://img.shields.io/badge/version-1.4.0-4c8)
+![Version](https://img.shields.io/badge/version-1.4.1-4c8)
 ![Packages](https://img.shields.io/badge/packages-.deb_·_AppImage_·_setup.exe_·_zip-777)
 ![Languages](https://img.shields.io/badge/languages-English_·_Ukrainian-777)
 
@@ -42,7 +42,7 @@ Snowfall is a KWin effect, so it needs **KDE Plasma 6.3 on Wayland**.
 ### Package (.deb) — recommended
 
 ```bash
-sudo apt install ./snowfall_1.4.0_amd64.deb
+sudo apt install ./snowfall_1.4.1_amd64.deb
 snowfall on
 ```
 
@@ -52,8 +52,8 @@ search **Snowfall** → drag it to the panel.
 ### Portable (AppImage) — no root
 
 ```bash
-chmod +x Snowfall-1.4.0-x86_64.AppImage
-./Snowfall-1.4.0-x86_64.AppImage install-user
+chmod +x Snowfall-1.4.1-x86_64.AppImage
+./Snowfall-1.4.1-x86_64.AppImage install-user
 ```
 
 It lists exactly what will be created in your home folder and asks for confirmation. **Log out and back in once**:
@@ -63,7 +63,7 @@ KWin only discovers effects in the home folder at login. Remove it later with `s
 
 ### Installer — recommended
 
-1. Run `Snowfall-1.4.0-windows-setup.exe`. It installs for your user only, no administrator password is needed.
+1. Run `Snowfall-1.4.1-windows-setup.exe`. It installs for your user only, no administrator password is needed.
 2. Windows SmartScreen may say *Windows protected your PC*, because the installer is not signed:
    click **More info** → **Run anyway**.
 3. Keep the ticks you want: *Start Snowfall with Windows*, *The snowfall command in the terminal*.
@@ -74,8 +74,8 @@ you are asked whether to delete the settings too.
 
 ### Portable (zip) — nothing is installed
 
-1. Unpack `Snowfall-1.4.0-windows-portable.zip` anywhere, for example onto a USB stick.
-2. Run `snowfall.exe` in the `Snowfall-1.4.0` folder.
+1. Unpack `Snowfall-1.4.1-windows-portable.zip` anywhere, for example onto a USB stick.
+2. Run `snowfall.exe` in the `Snowfall-1.4.1` folder.
 
 Settings are kept next to the program in `data\snowfall.ini`. To update, replace the folder's files and keep
 `data\`.
