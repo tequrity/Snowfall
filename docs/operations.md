@@ -60,10 +60,33 @@ All inside the home folder, all listed in the manifest:
 
 ## Build
 
-`./snowfall.sh build [linux|deb|appimage|windows|all]` → `builds/` (`linux` = `.deb` + AppImage, the default;
-`all` = Linux and Windows). The `.deb` depends on `kwin-wayland` of the same
-upstream patch version as the headers it was built with (`/usr/include/kwin/config-kwin.h`).
-The AppImage runtime is downloaded once from a pinned release and checked by SHA-256.
+`./snowfall.sh build [linux|deb|appimage|windows|distros|all]` → `builds/`:
+
+| Command | What you get | Needs |
+|---|---|---|
+| `build` / `build linux` | `.deb` + AppImage for **this** machine (Debian 13, host Qt/KF6/KWin) | the build packages from HANDOFF |
+| `build distros` | every distribution package + the universal AppImage (table in [dev/packaging.md](dev/packaging.md)) | Docker, ~15 GB free for the builder images |
+| `build distro <name>` | one of them: `debian13 ubuntu26.04 ubuntu26.10 fedora45 fedora44 tumbleweed arch appimage` | Docker (`appimage` needs `builds/snowfall_<v>_amd64.deb` from `debian13` first) |
+| `build windows` | `Snowfall-<v>-windows-setup.exe`, `-windows-portable.zip` | the Windows VM ([Windows build](#windows-build)) |
+| `build all` | `linux` + `distros` (its AppImage replaces the host one) + `windows` | all of the above |
+
+The KWin effect is in the Debian 13 `.deb` (and the AppImage) only; the other packages use the overlay engine (the
+effect does not compile against KWin 6.6+ yet). The Debian 13 `.deb` declares `Breaks:` on any `kwin-wayland`
+other than the upstream patch version it was built with (`/usr/include/kwin/config-kwin.h`), so apt keeps them
+matching; KWin is not required. The AppImage runtime and every tool of the universal AppImage are downloaded from
+pinned releases and checked by SHA-256.
+
+```bash
+./snowfall.sh build distros          # about 30–60 min the first time (images), then a few minutes per package
+./snowfall.sh test packages          # install / reinstall / remove each package in a clean container
+```
+
+Expected: `==> Готово: builds/<file>` for each package, then `==> Усі перевірки пакетів пройшли`. A failing
+package: its log is `build/distros/<name>.log`. Builder images are `snowfall-build:<name>`; to free the disk:
+`docker image rm $(docker images -q 'snowfall-build')`.
+
+**GitHub Actions** does the same on every push (`ci.yml`: Debian 13 + Windows) and for a tag `v*`
+(`release.yml`: everything). Results: <https://github.com/tequrity/Snowfall/actions>.
 
 ## Stuck on an old version (even after a re-login)
 
@@ -203,21 +226,34 @@ Ukrainian → an older version is refused → uninstall keeps the settings → t
 ## Release
 
 ```bash
-./snowfall.sh release X.Y.Z      # bump the version, add a CHANGELOG section, test, build Linux + Windows
-# fill in the CHANGELOG section, commit, push
-./snowfall.sh release-files      # builds/release-X.Y.Z/: the 4 packages, SHA256SUMS, RELEASE_NOTES.md
+./snowfall.sh release X.Y.Z      # bump the version (also PKGBUILD), add a CHANGELOG section, test, build everything
+# fill in the CHANGELOG section, commit, push main, then the tag:
+git tag vX.Y.Z && git push origin main vX.Y.Z
 ```
 
-Then on GitHub: **Releases → Draft a new release** → tag `vX.Y.Z` (target `main`) → title `Snowfall X.Y.Z` →
-paste `RELEASE_NOTES.md` → attach all files from `builds/release-X.Y.Z/` (including `SHA256SUMS`) → **Publish
-release**. With the GitHub CLI the same is:
+The tag starts **Release packages** (`release.yml`) on GitHub: every package is built and tested in a clean system;
+it takes about 30 min. Watch it: `gh run watch -R tequrity/Snowfall $(gh run list -R tequrity/Snowfall --workflow
+release.yml --limit 1 --json databaseId --jq '.[0].databaseId')`. Then:
+
+```bash
+./snowfall.sh release-files ci   # builds/release-X.Y.Z/: the packages from that run, SHA256SUMS (+ signature), RELEASE_NOTES.md
+```
+
+Expected: `==> Готово: …/builds/release-X.Y.Z` and the file list. It refuses when the run was built from another
+commit than the tag. (`./snowfall.sh release-files` without `ci` takes the same files from `builds/`, after
+`build all`.)
+
+Then publish with the GitHub CLI:
 
 ```bash
 cd builds/release-X.Y.Z
-gh release create vX.Y.Z --target main --title "Snowfall X.Y.Z" --notes-file RELEASE_NOTES.md \
-  snowfall_X.Y.Z_amd64.deb Snowfall-X.Y.Z-x86_64.AppImage Snowfall-X.Y.Z-windows-setup.exe \
-  Snowfall-X.Y.Z-windows-portable.zip SHA256SUMS
+gh release create vX.Y.Z --verify-tag --title "Snowfall X.Y.Z" --notes-file RELEASE_NOTES.md \
+  $(ls | grep -v RELEASE_NOTES.md)
 ```
 
+or on GitHub: **Releases → Draft a new release** → tag `vX.Y.Z` → title `Snowfall X.Y.Z` → paste
+`RELEASE_NOTES.md` → attach every file from `builds/release-X.Y.Z/` except `RELEASE_NOTES.md` → **Publish release**.
+
 The in-app updater only sees published, non-pre-release releases, and installs a package only when
-`SHA256SUMS` has its sum.
+`SHA256SUMS` has its sum. AUR: see [dev/packaging.md](dev/packaging.md#release). Windows code signing (when set
+up): [dev/code-signing.md](dev/code-signing.md).

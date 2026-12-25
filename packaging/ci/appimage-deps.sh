@@ -11,7 +11,8 @@ while IFS='|' read -r name url sum; do
   echo "$sum  $dl/$name" | sha256sum -c --quiet - || { echo "checksum mismatch: $name ($url)" >&2; exit 1; }
 done < "$list"
 
-for a in qtbase qtwayland qttools qttranslations qtsvg qtdeclarative icu; do 7z x -y -bd -o/opt/qt "$dl/$a.7z" >/dev/null; done
+for a in qtbase qtwayland qttools qttranslations qtsvg qtdeclarative; do 7z x -y -bd -o/opt/qt "$dl/$a.7z" >/dev/null; done
+7z x -y -bd -o/opt/qt/lib "$dl/icu.7z" >/dev/null # Qt's ICU build: the libraries only, no folders
 # The archives are built for another prefix; Qt 6 finds its own files relative to the libraries, the
 # tools need to be told.
 printf '[Paths]\nPrefix=..\n' > /opt/qt/bin/qt.conf

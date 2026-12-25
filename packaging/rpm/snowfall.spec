@@ -23,11 +23,14 @@ Source0:        https://github.com/tequrity/Snowfall/archive/refs/tags/v%{versio
 
 BuildRequires:  gcc-c++
 BuildRequires:  cmake >= 3.25
-BuildRequires:  ninja-build
 %if 0%{?suse_version}
+BuildRequires:  ninja
 BuildRequires:  kf6-extra-cmake-modules
+BuildRequires:  dbus-1
 %else
+BuildRequires:  ninja-build
 BuildRequires:  extra-cmake-modules
+BuildRequires:  dbus-daemon
 %endif
 BuildRequires:  cmake(Qt6Core)
 BuildRequires:  cmake(Qt6Widgets)
@@ -36,7 +39,6 @@ BuildRequires:  cmake(Qt6Network)
 BuildRequires:  cmake(Qt6Test)
 BuildRequires:  cmake(Qt6LinguistTools)
 BuildRequires:  cmake(KF6Config)
-BuildRequires:  dbus-daemon
 %if %{with effect}
 BuildRequires:  cmake(KF6CoreAddons)
 BuildRequires:  cmake(KWin)
