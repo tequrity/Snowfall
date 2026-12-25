@@ -86,6 +86,32 @@ private Q_SLOTS:
         QCOMPARE(s.maxDriftHeight, Settings().maxDriftHeight);
     }
 #endif
+    // Automatic installs stay off unless the person turns them on; a garbled value never turns them on.
+    void autoInstallUpdatesIsOffByDefaultAndOnlyAClearYesTurnsItOn()
+    {
+        QCOMPARE(Settings().autoInstallUpdates, false);
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("snowfall.ini"));
+        {
+            QSettingsStore st(path);
+            Settings s;
+            s.autoInstallUpdates = true;
+            s.save(st);
+            st.sync();
+        }
+        {
+            QSettingsStore st(path);
+            Settings l;
+            l.load(st);
+            QCOMPARE(l.autoInstallUpdates, true);
+            st.setValue(QStringLiteral("AutoInstallUpdates"), QStringLiteral("maybe"));
+            st.sync();
+        }
+        QSettingsStore again(path);
+        Settings garbled;
+        garbled.load(again);
+        QCOMPARE(garbled.autoInstallUpdates, false);
+    }
     // The Windows version keeps the same keys in an INI file (QSettings).
     void iniStoreRoundTripsAllValues()
     {

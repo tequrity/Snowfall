@@ -1,0 +1,4 @@
+NAME="KDE neon"
+VERSION_ID="24.04"
+ID=neon
+ID_LIKE="ubuntu debian"

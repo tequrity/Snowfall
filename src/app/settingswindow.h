@@ -82,6 +82,9 @@ private:
     QComboBox *m_theme = nullptr;
     QComboBox *m_language = nullptr;
     QCheckBox *m_autoUpdate = nullptr;
+    QCheckBox *m_autoInstall = nullptr;
+    bool m_automaticCheck = false; // the running check is the daily one (may install by itself)
+    bool m_autoInstalling = false;
     QPushButton *m_checkUpdate = nullptr;
     QPushButton *m_installUpdate = nullptr;
     QLabel *m_updateState = nullptr;

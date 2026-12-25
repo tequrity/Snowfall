@@ -2,6 +2,8 @@
 
 #include "settingsstore.h"
 
+#include <QVariant>
+
 #include <algorithm>
 
 namespace Snowfall
@@ -16,6 +18,26 @@ QString configGroupName()
 {
     return QStringLiteral("General");
 }
+
+namespace
+{
+// Only a clear yes/no counts: a hand-edited "maybe" must not switch on something like automatic installs. Read as
+// text (the stores convert to the type of the default, and any non-empty text would become `true`).
+bool strictBool(const QVariant &v, bool fallback)
+{
+    if (v.typeId() == QMetaType::Bool) {
+        return v.toBool();
+    }
+    const QString s = v.toString().trimmed().toLower();
+    if (s == QLatin1String("true") || s == QLatin1String("1")) {
+        return true;
+    }
+    if (s == QLatin1String("false") || s == QLatin1String("0")) {
+        return false;
+    }
+    return fallback;
+}
+} // namespace
 
 void Settings::sanitize()
 {
@@ -65,6 +87,7 @@ void Settings::load(const SettingsStore &g)
     layer = static_cast<SnowLayer>(g.value(QStringLiteral("Layer"), static_cast<int>(d.layer)).toInt());
     hideOverFullscreen = g.value(QStringLiteral("HideOverFullscreen"), d.hideOverFullscreen).toBool();
     checkUpdates = g.value(QStringLiteral("CheckUpdates"), d.checkUpdates).toBool();
+    autoInstallUpdates = strictBool(g.value(QStringLiteral("AutoInstallUpdates"), QString()), d.autoInstallUpdates);
     theme = static_cast<Theme>(g.value(QStringLiteral("Theme"), static_cast<int>(d.theme)).toInt());
     language = static_cast<Language>(g.value(QStringLiteral("Language"), static_cast<int>(d.language)).toInt());
     sanitize();
@@ -89,6 +112,7 @@ void Settings::save(SettingsStore &g) const
     g.setValue(QStringLiteral("Layer"), static_cast<int>(layer));
     g.setValue(QStringLiteral("HideOverFullscreen"), hideOverFullscreen);
     g.setValue(QStringLiteral("CheckUpdates"), checkUpdates);
+    g.setValue(QStringLiteral("AutoInstallUpdates"), autoInstallUpdates);
     g.setValue(QStringLiteral("Theme"), static_cast<int>(theme));
     g.setValue(QStringLiteral("Language"), static_cast<int>(language));
 }
