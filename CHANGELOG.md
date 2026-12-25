@@ -2,6 +2,13 @@
 
 All notable changes to Snowfall. Versions follow [semver](https://semver.org/).
 
+## [Unreleased]
+
+- Fixed: when an update check failed, **Updates** showed Qt's technical text with the full GitHub address
+  ("Error transferring https://api.github.com/… - server replied: Forbidden", "Operation canceled"). It now says
+  what happened: GitHub's limit of checks from one network (and from what time to try again), an error answer
+  from GitHub, or no answer in time.
+
 ## [1.4.1] — 2026-12-25
 
 - Fixed: a window that had reached the maximum drift height let the extra snow fall straight through itself onto

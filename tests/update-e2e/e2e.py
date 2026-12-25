@@ -144,6 +144,11 @@ class FakeGitHub:
         class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
             daemon_threads = True
 
+            def handle_error(self, request, client_address):
+                # The program hanging up early (timeouts, aborted downloads) is part of the tests, not an error.
+                if not isinstance(sys.exc_info()[1], (BrokenPipeError, ConnectionResetError)):
+                    super().handle_error(request, client_address)
+
         self.httpd = Server(("127.0.0.1", 0), Handler)
         self.port = self.httpd.server_address[1]
         threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
@@ -636,6 +641,7 @@ def appimage_suite(s):
             r = s.run(home, "check", scenario, env(place(home)))
             msg = failed_with(r, "Could not check for updates")
             expect("GitHub" in msg and "later" in msg, f"{scenario}: {msg!r} does not explain the limit")
+            expect("(after " in msg, f"{scenario}: {msg!r} does not say when to try again (the answer tells)")
             clean_message(msg)
 
     def server_error_and_garbage():
@@ -738,7 +744,9 @@ package() {{ install -Dm755 "$startdir/payload" "$pkgdir/usr/bin/snowfall"; }}
             os.chown(out, int(uid), int(gid))
             sh(["setpriv", f"--reuid={uid}", f"--regid={gid}", "--clear-groups", "env", "HOME=/tmp",
                 "makepkg", "--noconfirm", "--noprogressbar", "--nodeps"], cwd=out)
-            shutil.copy(f"{out}/snowfall-{version}-1-x86_64.pkg.tar.zst", f"{out}/{name}")
+            built = f"{out}/snowfall-{version}-1-x86_64.pkg.tar.zst"
+            if built != f"{out}/{name}":
+                shutil.copy(built, f"{out}/{name}")
         else:
             raise SystemExit(f"e2e: cannot build packages on {self.id}")
         return f"{out}/{name}"

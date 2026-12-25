@@ -648,6 +648,22 @@ After installing, log out and back in.</source>
         <translation>Не вдалося перевірити оновлення: %1</translation>
     </message>
     <message>
+        <source>GitHub limits how often it can be asked from one network. Try again later (after %1).</source>
+        <translation>GitHub обмежує, як часто його можна питати з однієї мережі. Спробуйте пізніше (після %1).</translation>
+    </message>
+    <message>
+        <source>GitHub limits how often it can be asked from one network. Try again later.</source>
+        <translation>GitHub обмежує, як часто його можна питати з однієї мережі. Спробуйте пізніше.</translation>
+    </message>
+    <message>
+        <source>GitHub answered with error %1. Try again later.</source>
+        <translation>GitHub відповів помилкою %1. Спробуйте пізніше.</translation>
+    </message>
+    <message>
+        <source>GitHub did not answer in time. Check the internet connection and try again later.</source>
+        <translation>GitHub не відповів вчасно. Перевірте з'єднання з інтернетом і спробуйте пізніше.</translation>
+    </message>
+    <message>
         <source>Could not check for updates: unexpected answer from GitHub.</source>
         <translation>Не вдалося перевірити оновлення: неочікувана відповідь GitHub.</translation>
     </message>
