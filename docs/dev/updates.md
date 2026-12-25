@@ -1,7 +1,8 @@
 # Built-in updater (notes for developers)
 
 Code: `src/app/updater.{h,cpp}`, `src/app/releasesignature.{h,cpp}`; tests: `tests/test_updater.cpp`
-(local HTTP server, throwaway keys, recording process runner), `tests/package/sign-roundtrip.sh`.
+(local HTTP server, throwaway keys, recording process runner), `tests/package/sign-roundtrip.sh`, and the
+end-to-end suite `tests/update-e2e/` ([below](#end-to-end-tests)).
 
 ## Flow
 
@@ -59,8 +60,65 @@ never after a manual **Check for updates**. Packages that need pkexec are only a
 installer runs the updater stores `UpdatedNotice=<version>`; the new version's tray shows "Snowfall updated to …"
 once and clears it. Linux: the settings window's status line says "Snowfall updated to …".
 
+Check failures say what happened, not Qt's error text: GitHub's rate limit (403 with `X-RateLimit-Remaining: 0`,
+or 429; with the time from `X-RateLimit-Reset` / `Retry-After`), another HTTP error code, no answer within the
+transfer timeout (60 s). Network-level errors ("Connection refused", "Host … not found") keep Qt's wording.
+
 ## Testing hooks
 
 `Updater(Options)` takes the target (kind, os-release, AppImage path), the trusted keys, the current version, the
-"install-user done" probe and the process runner. Only tests use it; `Options::forThisProgram()` is the program's
-only source, so a production build cannot be made to trust a key from outside.
+"install-user done" probe and the process runner. Only unit tests use it; `Options::forThisProgram()` is the
+program's only source, so a production build cannot be made to trust a key from outside
+(`test_updater` `aKeyFromTheEnvironmentIsIgnored` checks that).
+
+The end-to-end tests need the real program to trust a throwaway key. That exists only in a **test build**: CMake
+`-DSNOWFALL_UPDATE_E2E=ON` (default OFF; no package or release script sets it, and CMake warns when it is on). Such
+a build
+
+- trusts only the key in `$SNOWFALL_TEST_RELEASE_KEY` (when set) instead of the built-in ones;
+- honours `$SNOWFALL_TEST_UPDATE_TIMEOUT_MS` (the "server never answers" case);
+- has the hidden command `snowfall update-e2e check|install|auto [seconds]` (`src/app/updatee2e.cpp`): it opens
+  the real settings window off screen and presses **Check for updates** (`check`), then **Update to …** when it
+  offers an install (`install`), or lets the daily background check run with the stored settings (`auto`). It
+  prints one line `E2E-RESULT {json}`: the updater's signals, the status line and the button text.
+
+`$SNOWFALL_UPDATE_URL` works in every build: it only moves the check, the signature is still required.
+
+## End-to-end tests
+
+```bash
+./snowfall.sh test updates                     # all: appimage debian13 ubuntu26.04 fedora44 tumbleweed arch
+./snowfall.sh test updates appimage debian13   # what CI runs (ci.yml, job "Linux")
+```
+
+Each name runs one container of `snowfall-build:<name>` (built first when missing; the AppImage suite uses the
+Debian 13 one), `tests/update-e2e/run.sh` → `inner.sh` → `e2e.py`:
+
+1. builds the test build as the calling user into `build/update-e2e/<image>/build` (incremental on later runs);
+2. makes two throwaway Ed25519 keys (`snowfall-e2e-sigtool`, Monocypher: no openssl needed) and a fake release
+   `99.0.0` with every asset name a real release has, `SHA256SUMS` and its signature;
+3. serves it from a fake GitHub in the same process on `127.0.0.1` (API JSON, the 302 redirect to the file host
+   like github.com, the files), with one URL prefix per scenario (tampered file, other key, signature swapped
+   after the check, no `.sig`, 404, broken-off download, rate limit, 500, garbage, no answer);
+4. runs `snowfall update-e2e` per case with its own home folder, settings file and temp folder.
+
+- **package** suite (root; debian13, ubuntu26.04, fedora44, tumbleweed, arch): a minimal old Snowfall package
+  whose `/usr/bin/snowfall` is the test build is installed with the distribution's own tools, so the program
+  detects its install kind exactly like a real copy. `pkexec` is a stub in `PATH` that records its command line
+  and runs it. Checked: the asset picked from the real `/etc/os-release`; the exact `pkexec <manager> …` command;
+  that the package manager really installed `99.0.0` and the new `/usr/bin/snowfall` runs; settings kept;
+  AutoInstallUpdates only announces; tampered / re-signed / badly signed releases never reach `pkexec`; a
+  cancelled prompt (126) and a failing manager are reported and change nothing.
+- **appimage** suite (an ordinary user: root could write anywhere): replacement under the new name and in place,
+  the new file runs, settings kept, `install-user --yes` re-run from the new file with `APPIMAGE` set and
+  `APPDIR`/`ARGV0`/`OWD` removed, a failing `install-user` keeps the old file, AutoInstallUpdates on (installs
+  without a click) and off, a read-only folder; plus all cases that do not depend on the install kind: bad and
+  missing signatures, tampered and broken downloads (old file intact, no `.part` left), same/older version, rate
+  limit, server error, garbage, no server, a server that never answers.
+
+Output: `ok - <case>` / `not ok - <case>` with the reason, then `# N/M passed`. Per-case program output:
+`build/update-e2e/<image>/run-<suite>/cases/<case>/output.log`. dnf and zypper refresh their repository metadata
+before installing the local file, so those two suites need the network.
+
+Not covered here: the Windows installer (`tests/windows/`), a real AppImage file (the new "AppImage" is a shell
+script; `tests/package/appimage-clean-run.sh` covers real images), HTTPS, and the real `pkexec` password dialog.
