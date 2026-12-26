@@ -15,6 +15,8 @@ All notable changes to Snowfall. Versions follow [semver](https://semver.org/).
   - **Style:** ready-made *Snow*, *Fireflies* and *Garland*; changing anything makes it *Custom*.
 - Nothing changes unless you choose an effect: the defaults are the same white snow as before, on every desktop and
   on Windows.
+- Fixed: on a computer with several screens and a slow graphics card, `snowfall on` could report *Snowfall does not
+  respond* although the snow was just starting. It now waits for the start to finish.
 
 ## [1.5.1] — 2026-12-26
 

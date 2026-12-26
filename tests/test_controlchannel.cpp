@@ -20,6 +20,7 @@ public:
     mutable bool loaded = false;
     mutable int shakes = 0, clears = 0, reconfigures = 0, restarts = 0;
     bool failStart = false;
+    int startMs = 0; // how long starting the snow takes (three screens on a slow GPU: several seconds)
     bool isAvailable() const override
     {
         return true;
@@ -33,12 +34,18 @@ public:
         if (on && failStart) {
             return false;
         }
+        if (on && startMs) {
+            QThread::msleep(startMs);
+        }
         loaded = on;
         return true;
     }
     bool restart() const override
     {
         ++restarts;
+        if (startMs) {
+            QThread::msleep(startMs);
+        }
         loaded = !failStart;
         return !failStart;
     }
@@ -132,6 +139,17 @@ private Q_SLOTS:
         QCOMPARE(client([&] { return b.stats(); }), QStringLiteral("{\"flakes\":42}"));
         QVERIFY(client([&] { return b.setEnabled(false); }));
         QVERIFY(!engine.loaded);
+    }
+    void aSlowStartIsWaitedFor()
+    {
+        FakeEngine engine;
+        engine.startMs = 5000;
+        ControlServer server(engine, {});
+        QVERIFY(server.listen(name()));
+        ChannelBackend b(name(), {});
+        QVERIFY(client([&] { return b.setEnabled(true); }));
+        QVERIFY2(b.lastError().isEmpty(), qPrintable(b.lastError()));
+        QVERIFY(client([&] { return b.restart(); }));
     }
     void onStartsTheProcessWhenItIsNotRunning()
     {

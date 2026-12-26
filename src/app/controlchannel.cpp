@@ -14,6 +14,10 @@ namespace Snowfall
 namespace
 {
 constexpr int TimeoutMs = 3000;
+// Turning the snow on (or restarting it) builds a GL surface per screen; with several screens on a slow or software
+// GPU that takes seconds, and the answer comes only after it. A short wait reported a healthy start as "does not
+// respond".
+constexpr int StartTimeoutMs = 20000;
 } // namespace
 
 QString controlChannelName()
@@ -142,8 +146,9 @@ QJsonObject ChannelBackend::send(const QByteArray &command, bool *served) const
     socket.write(command + '\n');
     socket.flush();
     QByteArray line;
+    const bool starts = command == "on" || command == "restart";
     while (!line.endsWith('\n')) {
-        if (!socket.bytesAvailable() && !socket.waitForReadyRead(TimeoutMs)) {
+        if (!socket.bytesAvailable() && !socket.waitForReadyRead(starts ? StartTimeoutMs : TimeoutMs)) {
             break;
         }
         line += socket.readAll();
