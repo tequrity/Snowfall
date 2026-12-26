@@ -15,14 +15,19 @@ src/core/     pure logic, no KWin / OpenGL / Win32 — unit tested
   simulation  flakes (3 depth layers + loose snow), screens, windows in stacking order, visibility of top edges,
               landing, ground drifts, spills (loose snow lands with its real volume; the Accumulation
               multiplier applies to fresh flakes only); SnowBudget books every source and sink of snow so the
-              physics tests can prove it is conserved (docs/dev/testing.md)
+              physics tests can prove it is conserved (docs/dev/testing.md); Motion::Hover (fireflies) flies
+              regular flakes along smooth loops in the air of their screen and never lands them
+  look        colour, brightness, glow and twinkling of every flake at a moment → sprites (halos first, then
+              flakes) and the drift tint; styles (Snow, Fireflies, Garland). Shared by all three renderers, own
+              random stream so the look never changes where snow falls
 src/effect/   loader.cpp → snowfall.so (what KWin loads; opens the newest libsnowfall-effect-<ver>.so on every load)
               impl.cpp + the rest → libsnowfall-effect-<ver>.so (the effect itself, -Bsymbolic, hidden visibility)
   snowfalleffect  feeds Simulation from KWin (outputs, stackingOrder, active window, fullscreen, the bottom
                   panel's visible rect from its blur/contrast region),
                   steps it once per presentation time, paints, exposes D-Bus /Snowfall (org.tequrity.Snowfall)
-  renderer        OpenGL: one premultiplied sprite texture for flakes (4 alpha buckets → 4 draw calls),
-                  a vertical profile texture for drifts (soft rim + shaded body)
+  renderer        OpenGL: flakes and halos from Look::sprites with Shader::FlakeBody in one draw call (KWin's
+                  two vertex attributes carry (x, y, u, v) and (r, g, b, ±alpha)); without that shader the old
+                  white sprite texture in 4 alpha buckets; drifts with the shared shader body
 src/app/      `snowfall` binary: CLI + Qt Widgets settings window, shared by both systems
   snowbackend     SnowBackend: what the window and CLI need (on/off, restart, reconfigure, shake, clear, stats)
   effectcontrol   Linux SnowBackend: KWin over D-Bus
@@ -144,3 +149,8 @@ path (`drawDriftFallback`).
 Since 1.4.0 the shader body (`snowshader.h` → `Body`) is written in the common subset of GLSL and HLSL; a small
 GLSL or HLSL head (type aliases, `mix`→`lerp`, the heights sampler) is put in front of it, so both systems draw the
 same snow. The GLSL result was checked to be pixel-identical to 1.3.x.
+
+Since 1.6.0 the flakes have a shared body too (`FlakeBody`): the soft round sprite multiplied by the flake's colour,
+or, for a halo, a soft disc that writes light with little alpha. Blended (ONE, ONE_MINUS_SRC_ALPHA) a halo mostly
+adds to what lies below, so a glowing flake lights up the window under it in KWin and in every compositor that
+blends the overlay as premultiplied. The drift body multiplies its colour by `tint` and adds `emission`.

@@ -45,36 +45,30 @@ const char *FsModern = "#define varying in\nout vec4 fragColor;\n#define FRAG_OU
 const char *VsLegacy = "";
 const char *FsLegacy = "#define FRAG_OUT gl_FragColor\n";
 
-// Soft round flake: the same radial gradient as the KWin flake texture and the Windows pixel shader; premultiplied.
+// Flake sprites: the shared Shader::FlakeBody (same look as the KWin and Windows renderers), premultiplied.
+// position = (x, y, u, v), texcoord = (r, g, b, alpha); alpha < 0 marks a halo (as in the KWin renderer).
 const char *FlakeVs = R"(
 uniform mat4 modelViewProjectionMatrix;
-attribute vec2 position;
-attribute vec2 texcoord;
-attribute float alpha;
+attribute vec4 position;
+attribute vec4 texcoord;
 varying vec2 uv;
-varying float flakeAlpha;
+varying vec4 tintAlpha;
 void main()
 {
-    uv = texcoord;
-    flakeAlpha = alpha;
-    gl_Position = modelViewProjectionMatrix * vec4(position, 0.0, 1.0);
+    uv = position.zw;
+    tintAlpha = texcoord;
+    gl_Position = modelViewProjectionMatrix * vec4(position.xy, 0.0, 1.0);
 }
 )";
-const char *FlakeFs = R"(
+const char *FlakeFsHead = R"(
 varying vec2 uv;
-varying float flakeAlpha;
+varying vec4 tintAlpha;
+)";
+const char *FlakeFsMain = R"(
 void main()
 {
-    float r = length(uv * 2.0 - 1.0);
-    vec3 c1 = vec3(240.0, 245.0, 255.0) / 255.0;
-    vec3 c2 = vec3(235.0, 242.0, 255.0) / 255.0;
-    float a;
-    vec3 c;
-    if (r < 0.35) { a = mix(1.0, 215.0 / 255.0, r / 0.35); c = vec3(1.0, 1.0, 1.0); }
-    else if (r < 0.7) { float t = (r - 0.35) / 0.35; a = mix(215.0 / 255.0, 70.0 / 255.0, t); c = mix(vec3(1.0, 1.0, 1.0), c1, t); }
-    else if (r < 1.0) { float t = (r - 0.7) / 0.3; a = mix(70.0 / 255.0, 0.0, t); c = mix(c1, c2, t); }
-    else { a = 0.0; c = c2; }
-    FRAG_OUT = vec4(c * a, a) * flakeAlpha;
+    float halo = tintAlpha.a < 0.0 ? 1.0 : 0.0;
+    FRAG_OUT = flakeColor(uv, tintAlpha.rgb, abs(tintAlpha.a), halo);
 }
 )";
 
@@ -86,6 +80,8 @@ uniform float width;
 uniform float seed;
 uniform float time;
 uniform float opacity;
+uniform vec3 tint;
+uniform float emission;
 varying vec2 p;
 #define SAMPLE_HEIGHTS(uv) texture2D(heights, uv)
 )";
@@ -175,7 +171,7 @@ bool GlRenderer::init(QString *error)
     const Dialect d = dialect(ctx);
     const QByteArray vsHead = d.header + (d.modern ? VsModern : VsLegacy);
     const QByteArray fsHead = d.header + (d.modern ? FsModern : FsLegacy);
-    if (!build(m_flake, vsHead + FlakeVs, fsHead + FlakeFs, error)) {
+    if (!build(m_flake, vsHead + FlakeVs, fsHead + FlakeFsHead + Shader::FlakeBody + FlakeFsMain, error)) {
         return false;
     }
     const QByteArray driftVs = d.modern ? d.header + Shader::Vertex : d.header + DriftVsLegacy;
@@ -190,6 +186,8 @@ bool GlRenderer::init(QString *error)
     m_driftSeed = glGetUniformLocation(m_drift.id, "seed");
     m_driftTime = glGetUniformLocation(m_drift.id, "time");
     m_driftOpacity = glGetUniformLocation(m_drift.id, "opacity");
+    m_driftTint = glGetUniformLocation(m_drift.id, "tint");
+    m_driftEmission = glGetUniformLocation(m_drift.id, "emission");
 
     glGenTextures(1, &m_heights);
     glBindTexture(GL_TEXTURE_2D, m_heights);
@@ -273,24 +271,24 @@ void GlRenderer::setMatrix(GLint location)
     glUniformMatrix4fv(location, 1, GL_FALSE, m);
 }
 
-void GlRenderer::drawFlakes(const std::vector<Flake> &flakes)
+void GlRenderer::drawFlakes(const std::vector<Flake> &flakes, const Settings &look, double time)
 {
     if (!m_ready) {
         return;
     }
+    Look::sprites(flakes, time, look, m_sprites);
     m_scratch.clear();
     const double viewW = m_fbW / m_scale, viewH = m_fbH / m_scale;
-    for (const Flake &f : flakes) {
-        const double s = f.r * 2.0; // the sprite has a soft halo: twice the radius
-        const double lx0 = f.x - s - m_originX, lx1 = f.x + s - m_originX;
-        const double ly0 = f.y - s - m_originY, ly1 = f.y + s - m_originY;
+    for (const Look::Sprite &sp : m_sprites) {
+        const double lx0 = sp.x - sp.half - m_originX, lx1 = sp.x + sp.half - m_originX;
+        const double ly0 = sp.y - sp.half - m_originY, ly1 = sp.y + sp.half - m_originY;
         if (lx1 < 0 || ly1 < 0 || lx0 > viewW || ly0 > viewH) {
             continue;
         }
         const float x0 = float(lx0 * m_scale), x1 = float(lx1 * m_scale), y0 = float(ly0 * m_scale), y1 = float(ly1 * m_scale);
-        const float a = f.alpha;
-        m_scratch.insert(m_scratch.end(), {x0, y0, 0, 0, a, x1, y0, 1, 0, a, x1, y1, 1, 1, a,
-                                           x0, y0, 0, 0, a, x1, y1, 1, 1, a, x0, y1, 0, 1, a});
+        const float r = sp.color.r, g = sp.color.g, b = sp.color.b, a = sp.halo ? -sp.alpha : sp.alpha;
+        m_scratch.insert(m_scratch.end(), {x0, y0, 0, 0, r, g, b, a, x1, y0, 1, 0, r, g, b, a, x1, y1, 1, 1, r, g, b, a,
+                                           x0, y0, 0, 0, r, g, b, a, x1, y1, 1, 1, r, g, b, a, x0, y1, 0, 1, r, g, b, a});
     }
     if (m_scratch.empty()) {
         return;
@@ -298,19 +296,18 @@ void GlRenderer::drawFlakes(const std::vector<Flake> &flakes)
     glUseProgram(m_flake.id);
     setMatrix(m_flake.mvp);
     glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(m_scratch.size() * sizeof(float)), m_scratch.data(), GL_STREAM_DRAW);
-    const GLsizei stride = 5 * sizeof(float);
+    const GLsizei stride = 8 * sizeof(float);
     glEnableVertexAttribArray(Position);
     glEnableVertexAttribArray(Texcoord);
-    glEnableVertexAttribArray(Alpha);
-    glVertexAttribPointer(Position, 2, GL_FLOAT, GL_FALSE, stride, nullptr);
-    glVertexAttribPointer(Texcoord, 2, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<const void *>(2 * sizeof(float)));
-    glVertexAttribPointer(Alpha, 1, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<const void *>(4 * sizeof(float)));
-    setScissor(m_originX, m_originX + m_fbW / m_scale);
-    glDrawArrays(GL_TRIANGLES, 0, GLsizei(m_scratch.size() / 5));
     glDisableVertexAttribArray(Alpha);
+    glVertexAttribPointer(Position, 4, GL_FLOAT, GL_FALSE, stride, nullptr);
+    glVertexAttribPointer(Texcoord, 4, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<const void *>(4 * sizeof(float)));
+    setScissor(m_originX, m_originX + m_fbW / m_scale);
+    glDrawArrays(GL_TRIANGLES, 0, GLsizei(m_scratch.size() / 8));
 }
 
-void GlRenderer::drawDrift(const Drift &drift, double x, double y, const std::vector<Segment> *visible, double time)
+void GlRenderer::drawDrift(const Drift &drift, double x, double y, const std::vector<Segment> *visible, const Settings &look,
+                           double time)
 {
     const auto &h = drift.columns();
     const int n = static_cast<int>(h.size());
@@ -357,6 +354,9 @@ void GlRenderer::drawDrift(const Drift &drift, double x, double y, const std::ve
     glUniform1f(m_driftSeed, float(std::fmod(x * 0.0137 + y * 0.0071, 97.0)));
     glUniform1f(m_driftTime, float(std::fmod(time, 3600.0)));
     glUniform1f(m_driftOpacity, 1.0f);
+    const Look::DriftLook dl = Look::driftLook(look, time);
+    glUniform3f(m_driftTint, dl.tint.r, dl.tint.g, dl.tint.b);
+    glUniform1f(m_driftEmission, dl.emission);
     glBufferData(GL_ARRAY_BUFFER, sizeof verts, verts, GL_STREAM_DRAW);
     const GLsizei stride = 4 * sizeof(float);
     glEnableVertexAttribArray(Position);

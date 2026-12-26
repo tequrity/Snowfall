@@ -16,30 +16,31 @@ namespace Snowfall::Win
 
 namespace
 {
-// Soft round flake, the same radial gradient as the KWin flake texture; output is premultiplied.
-const char *FlakeHlsl = R"(
+// Flake sprites: the shared Shader::FlakeBody (same look as the KWin and Linux renderers), premultiplied.
+// POSITION = (x, y, u, v) in overlay pixels, COLOR = (r, g, b, alpha); alpha < 0 marks a halo.
+const char *FlakeHlslHead = R"(
+#define vec2 float2
+#define vec3 float3
+#define vec4 float4
+#define mix lerp
 cbuffer Frame : register(b0) { float2 viewportSize; float2 pad; };
-struct VsIn { float2 pos : POSITION; float2 uv : TEXCOORD0; float alpha : TEXCOORD1; };
-struct VsOut { float4 pos : SV_Position; float2 uv : TEXCOORD0; float alpha : TEXCOORD1; };
+struct VsIn { float4 pos : POSITION; float4 color : COLOR0; };
+struct VsOut { float4 pos : SV_Position; float2 uv : TEXCOORD0; float4 color : COLOR0; };
 VsOut vsMain(VsIn v)
 {
     VsOut o;
-    float2 ndc = v.pos / viewportSize * 2.0 - 1.0;
+    float2 ndc = v.pos.xy / viewportSize * 2.0 - 1.0;
     o.pos = float4(ndc.x, -ndc.y, 0.0, 1.0);
-    o.uv = v.uv;
-    o.alpha = v.alpha;
+    o.uv = v.pos.zw;
+    o.color = v.color;
     return o;
 }
+)";
+const char *FlakeHlslMain = R"(
 float4 psMain(VsOut i) : SV_Target
 {
-    float r = length(i.uv * 2.0 - 1.0);
-    float3 c1 = float3(240.0, 245.0, 255.0) / 255.0, c2 = float3(235.0, 242.0, 255.0) / 255.0;
-    float a; float3 c;
-    if (r < 0.35) { a = lerp(1.0, 215.0 / 255.0, r / 0.35); c = float3(1.0, 1.0, 1.0); }
-    else if (r < 0.7) { float t = (r - 0.35) / 0.35; a = lerp(215.0 / 255.0, 70.0 / 255.0, t); c = lerp(float3(1.0, 1.0, 1.0), c1, t); }
-    else if (r < 1.0) { float t = (r - 0.7) / 0.3; a = lerp(70.0 / 255.0, 0.0, t); c = lerp(c1, c2, t); }
-    else { a = 0.0; c = c2; }
-    return float4(c * a, a) * i.alpha;
+    float halo = i.color.a < 0.0 ? 1.0 : 0.0;
+    return flakeColor(i.uv, i.color.rgb, abs(i.color.a), halo);
 }
 )";
 
@@ -48,6 +49,7 @@ struct FrameConstants {
 };
 struct DriftConstants { // layout of cbuffer DriftParams in Shader::HlslHead
     float viewportW, viewportH, texWidth, width, seed, time, opacity, pad0;
+    float tintR, tintG, tintB, emission;
 };
 
 QString hr(const char *what, HRESULT h)
@@ -163,18 +165,17 @@ bool D3DRenderer::init(QString *error)
 bool D3DRenderer::createShaders(QString *error)
 {
     ComPtr<ID3DBlob> vs, ps;
-    const std::string flake = FlakeHlsl;
+    const std::string flake = std::string(FlakeHlslHead) + Shader::FlakeBody + FlakeHlslMain;
     if (!compile(flake, "flake", "vsMain", "vs_4_0", vs, error) || !compile(flake, "flake", "psMain", "ps_4_0", ps, error)) {
         return false;
     }
     m_device->CreateVertexShader(vs->GetBufferPointer(), vs->GetBufferSize(), nullptr, &m_flakeVs);
     m_device->CreatePixelShader(ps->GetBufferPointer(), ps->GetBufferSize(), nullptr, &m_flakePs);
     const D3D11_INPUT_ELEMENT_DESC flakeLayout[] = {
-        {"POSITION", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0},
-        {"TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 8, D3D11_INPUT_PER_VERTEX_DATA, 0},
-        {"TEXCOORD", 1, DXGI_FORMAT_R32_FLOAT, 0, 16, D3D11_INPUT_PER_VERTEX_DATA, 0},
+        {"POSITION", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0},
+        {"COLOR", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 16, D3D11_INPUT_PER_VERTEX_DATA, 0},
     };
-    m_device->CreateInputLayout(flakeLayout, 3, vs->GetBufferPointer(), vs->GetBufferSize(), &m_flakeLayout);
+    m_device->CreateInputLayout(flakeLayout, 2, vs->GetBufferPointer(), vs->GetBufferSize(), &m_flakeLayout);
 
     const std::string drift = std::string(Shader::HlslHead) + Shader::Body + Shader::HlslMain;
     if (!compile(drift, "drift", "vsMain", "vs_4_0", vs, error) || !compile(drift, "drift", "psMain", "ps_4_0", ps, error)) {
@@ -222,19 +223,19 @@ void D3DRenderer::setScissor(double left, double right)
     m_context->RSSetScissorRects(1, &r);
 }
 
-void D3DRenderer::drawFlakes(const std::vector<Flake> &flakes)
+void D3DRenderer::drawFlakes(const std::vector<Flake> &flakes, const Settings &look, double time)
 {
+    Look::sprites(flakes, time, look, m_sprites);
     m_flakeScratch.clear();
-    for (const Flake &f : flakes) {
-        const double s = f.r * 2.0; // the sprite has a soft halo: twice the radius
-        const float x0 = float(f.x - s - m_originX), x1 = float(f.x + s - m_originX);
-        const float y0 = float(f.y - s - m_originY), y1 = float(f.y + s - m_originY);
+    for (const Look::Sprite &sp : m_sprites) {
+        const float x0 = float(sp.x - sp.half - m_originX), x1 = float(sp.x + sp.half - m_originX);
+        const float y0 = float(sp.y - sp.half - m_originY), y1 = float(sp.y + sp.half - m_originY);
         if (x1 < 0 || y1 < 0 || x0 > m_width || y0 > m_height) {
             continue;
         }
-        const float a = f.alpha;
-        m_flakeScratch.insert(m_flakeScratch.end(), {{x0, y0, 0, 0, a}, {x1, y0, 1, 0, a}, {x1, y1, 1, 1, a},
-                                                     {x0, y0, 0, 0, a}, {x1, y1, 1, 1, a}, {x0, y1, 0, 1, a}});
+        const float r = sp.color.r, g = sp.color.g, b = sp.color.b, a = sp.halo ? -sp.alpha : sp.alpha;
+        m_flakeScratch.insert(m_flakeScratch.end(), {{x0, y0, 0, 0, r, g, b, a}, {x1, y0, 1, 0, r, g, b, a}, {x1, y1, 1, 1, r, g, b, a},
+                                                     {x0, y0, 0, 0, r, g, b, a}, {x1, y1, 1, 1, r, g, b, a}, {x0, y1, 0, 1, r, g, b, a}});
     }
     if (m_flakeScratch.empty()) {
         return;
@@ -274,7 +275,8 @@ void D3DRenderer::drawFlakes(const std::vector<Flake> &flakes)
     m_context->Draw(UINT(m_flakeScratch.size()), 0);
 }
 
-void D3DRenderer::drawDrift(const Drift &drift, double x, double y, const std::vector<Segment> *visible, double time)
+void D3DRenderer::drawDrift(const Drift &drift, double x, double y, const std::vector<Segment> *visible, const Settings &look,
+                            double time)
 {
     const auto &h = drift.columns();
     const int n = static_cast<int>(h.size());
@@ -304,8 +306,10 @@ void D3DRenderer::drawDrift(const Drift &drift, double x, double y, const std::v
     m_context->Unmap(m_heights.Get(), 0);
 
     if (SUCCEEDED(m_context->Map(m_driftCb.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &map))) {
+        const Look::DriftLook dl = Look::driftLook(look, time);
         const DriftConstants c{float(m_width), float(m_height), float(HeightTexels), float(drift.width()),
-                               float(std::fmod(x * 0.0137 + y * 0.0071, 97.0)), float(std::fmod(time, 3600.0)), 1.0f, 0};
+                               float(std::fmod(x * 0.0137 + y * 0.0071, 97.0)), float(std::fmod(time, 3600.0)), 1.0f, 0,
+                               dl.tint.r, dl.tint.g, dl.tint.b, dl.emission};
         std::memcpy(map.pData, &c, sizeof c);
         m_context->Unmap(m_driftCb.Get(), 0);
     }

@@ -414,6 +414,81 @@ private Q_SLOTS:
         const double after = sim.drift(1)->totalVolume();
         QVERIFY2(after < before * 0.15, qPrintable(QStringLiteral("before %1, after shake all %2").arg(before).arg(after)));
     }
+    void firefliesHoverAndNeverLand()
+    {
+        Simulation sim(21);
+        Settings s = denseSettings();
+        s.motion = Motion::Hover;
+        s.windStrength = 40;
+        sim.configure(s);
+        sim.setScreens({screen(0, 1200, 900)});
+        sim.setWindows({{1, {200, 300, 600, 400}, true, true}});
+        const int pool = sim.stats().flakes;
+        double minY = 1e9, maxY = -1e9, minX = 1e9, maxX = -1e9;
+        for (int i = 0; i < 60 * 30; ++i) {
+            sim.step(1.0 / 30.0);
+            for (const Flake &f : sim.flakes()) {
+                minY = std::min(minY, f.y);
+                maxY = std::max(maxY, f.y);
+                minX = std::min(minX, f.x);
+                maxX = std::max(maxX, f.x);
+            }
+        }
+        QVERIFY(!sim.drift(1) || sim.drift(1)->empty());
+        QVERIFY(sim.ground(0)->empty());
+        QCOMPARE(sim.stats().flakes, pool);
+        QVERIFY2(minY >= 0 && maxY <= 900 - 40, qPrintable(QStringLiteral("y %1..%2").arg(minY).arg(maxY)));
+        // ...and they really fly around, not hang still.
+        QVERIFY(maxX - minX > 1000 && maxY - minY > 600);
+    }
+    void firefliesLetExistingDriftsMelt()
+    {
+        Simulation sim(22);
+        Settings s = denseSettings();
+        s.meltRate = 30;
+        sim.configure(s);
+        sim.setScreens({screen(0, 1200, 900)});
+        sim.setWindows({{1, {200, 300, 600, 400}, true, true}});
+        run(sim, 20);
+        const double before = sim.drift(1)->totalVolume();
+        QVERIFY(before > 0);
+        s.motion = Motion::Hover;
+        sim.configure(s);
+        run(sim, 10);
+        QVERIFY(sim.drift(1)->totalVolume() < before * 0.9);
+    }
+    void switchingBackFromFirefliesSnowsAgain()
+    {
+        Simulation sim(23);
+        Settings s = denseSettings();
+        s.motion = Motion::Hover;
+        sim.configure(s);
+        sim.setScreens({screen(0, 1200, 900)});
+        sim.setWindows({{1, {200, 300, 600, 400}, true, true}});
+        run(sim, 5);
+        QVERIFY(!sim.drift(1) || sim.drift(1)->empty());
+        s.motion = Motion::Fall;
+        sim.configure(s);
+        run(sim, 30);
+        QVERIFY(sim.drift(1)->totalVolume() > 0);
+    }
+    void lookDoesNotChangeWhereSnowFalls()
+    {
+        // Colours and pulsing come from their own random stream: the same seed lands the same snow as before 1.6.
+        Simulation a(24), b(24);
+        Settings plain = denseSettings(), fancy = denseSettings();
+        fancy.colorMode = ColorMode::Multicolor;
+        fancy.glow = 1;
+        fancy.pulseDepth = 1;
+        a.configure(plain);
+        b.configure(fancy);
+        for (Simulation *sim : {&a, &b}) {
+            sim->setScreens({screen(0, 1200, 900)});
+            sim->setWindows({{1, {200, 300, 600, 400}, true, true}});
+            run(*sim, 10);
+        }
+        QCOMPARE(a.drift(1)->totalVolume(), b.drift(1)->totalVolume());
+    }
     void clearAllRemovesEverySnowPile()
     {
         Simulation sim(16);

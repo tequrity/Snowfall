@@ -57,6 +57,7 @@ run() {
   grep -q click "$WORK/clicks.log" 2>/dev/null && ok "clicks pass through the overlay" || fail "the click did not reach the window"
 
   "$SF" shake && "$SF" clear && ok "shake / clear answered" || fail "shake/clear failed"
+  effects_check "import -window root" 0 0 620 700
   "$SF" off 2>/dev/null; sleep 0.8
   "$SF" status >/dev/null; [[ $? == 1 ]] && ok "off: status says off" || fail "status after off"
   xwininfo -root -tree | grep -q '"snowfall-overlay"' && fail "overlay window still there after off" || ok "overlay gone after off"

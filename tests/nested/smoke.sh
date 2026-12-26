@@ -29,9 +29,13 @@ if [[ $(qdbus6 org.kde.KWin /Effects org.kde.kwin.Effects.isEffectLoaded snowfal
 fi
 [[ $(qdbus6 org.kde.KWin /Effects org.kde.kwin.Effects.isEffectLoaded snowfall) == true ]] || fail "effect not loaded"
 echo "ok: effect loaded"
-python3 "$H/testwindow.py" back 700 400 >/dev/null 2>&1 & sleep 1.5
-python3 "$H/testwindow.py" front 400 250 >/dev/null 2>&1 & sleep 1.5
-mv back 150 250; mv front 600 180
+# Open a test window and wait until the effect knows it (GTK starts slowly on a busy machine: moving it before it
+# exists did nothing, and the window then sat where nothing settles on it).
+open_window(){ python3 "$H/testwindow.py" "$1" "$2" "$3" >/dev/null 2>&1 &
+  for i in $(seq 100); do stats | grep -q "\"$1\"" && return 0; sleep 0.2; done; fail "window $1 did not appear"; }
+open_window back 700 400
+open_window front 400 250
+mv back 150 250; mv front 600 180; sleep 0.5; mv back 150 250; mv front 600 180
 sleep 25
 python3 "$H/screenshot.py" "$W/accumulated.png" >/dev/null
 B=$(vol back); F=$(vol front)

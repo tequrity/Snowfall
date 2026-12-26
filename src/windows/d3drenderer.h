@@ -2,6 +2,7 @@
 // flakes are soft round sprites, drifts use the shared drift shader (src/effect/snowshader.h, compiled as HLSL).
 #pragma once
 
+#include "look.h"
 #include "simulation.h"
 
 #include <QString>
@@ -45,15 +46,16 @@ public:
 
     /// Start drawing into a target of the given size whose top-left is (originX, originY) on the desktop.
     void begin(ID3D11RenderTargetView *target, int width, int height, double originX, double originY);
-    void drawFlakes(const std::vector<Flake> &flakes);
+    /// Flakes with the colour, glow and pulsing of `look` at `time` seconds (look.h).
+    void drawFlakes(const std::vector<Flake> &flakes, const Settings &look, double time);
     /// A drift lying on a horizontal edge whose left end is at (x, y), desktop coordinates. `visible` limits it to
     /// the uncovered parts of the edge (nullptr = draw it whole).
-    void drawDrift(const Drift &drift, double x, double y, const std::vector<Segment> *visible, double time);
+    void drawDrift(const Drift &drift, double x, double y, const std::vector<Segment> *visible, const Settings &look, double time);
 
 private:
     static constexpr int HeightTexels = 4096;
     struct FlakeVertex {
-        float x, y, u, v, alpha;
+        float x, y, u, v, r, g, b, a; // a < 0: a halo
     };
     struct DriftVertex {
         float x, y, lx, ly;
@@ -79,6 +81,7 @@ private:
     int m_width = 0, m_height = 0;
     double m_originX = 0, m_originY = 0;
     std::vector<FlakeVertex> m_flakeScratch;
+    std::vector<Look::Sprite> m_sprites;
 };
 
 } // namespace Snowfall::Win

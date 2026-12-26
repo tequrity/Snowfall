@@ -259,18 +259,18 @@ struct Engine::Impl {
             }
             // The overlay is above every window: cut each drift to the parts of its edge nothing covers.
             const std::vector<Segment> visible = sim->visibleTopEdge(win.id);
-            r.drawDrift(*d, win.rect.x, win.rect.y, &visible, time);
+            r.drawDrift(*d, win.rect.x, win.rect.y, &visible, sim->settings(), time);
         }
         if (settings.groundEnabled) {
             for (size_t i = 0; i < world.screens.size(); ++i) {
                 const ScreenInfo &sc = world.screens[i];
                 if (const Drift *g = sim->ground(int(i)); g && !sc.hidden) {
                     const double left = sc.groundRight > sc.groundLeft ? sc.groundLeft : sc.geometry.x;
-                    r.drawDrift(*g, left, sc.groundY, nullptr, time);
+                    r.drawDrift(*g, left, sc.groundY, nullptr, sim->settings(), time);
                 }
             }
         }
-        r.drawFlakes(sim->flakes());
+        r.drawFlakes(sim->flakes(), sim->settings(), time);
         r.end();
     }
 

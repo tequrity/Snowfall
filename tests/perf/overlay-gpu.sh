@@ -8,7 +8,7 @@
 #                                                        (Xvfb + xfwm4, KWin --virtual); what CI runs
 #
 # Thresholds (environment): SNOWFALL_PERF_MAX_CPU (% of one core; gpu 8, cpu 60), SNOWFALL_PERF_MIN_FPS (gpu 50,
-# cpu 20); SNOWFALL_PERF_WARMUP / SNOWFALL_PERF_SAMPLE (seconds) set how long it settles and how long it is sampled.
+# cpu 20); SNOWFALL_PERF_LOOK=fireflies measures the heaviest look (full glow) instead of default snow; SNOWFALL_PERF_WARMUP / SNOWFALL_PERF_SAMPLE (seconds) set how long it settles and how long it is sampled.
 # Results: "perf:" lines, perf-<surface>.json in the work dir (build/perf-gpu, build-ct/perf-cpu). Exit 0 = all within.
 #
 # Safety (gpu mode runs next to the live desktop session): the daemon only ever talks to the nested compositor's own
@@ -44,7 +44,7 @@ if [[ $MODE == cpu ]]; then
   echo "snowfall:x:$(id -u):$(id -g)::/tmp/home:/bin/bash" >> "$BUILD_CT/perf-cpu-users/passwd"
   echo "snowfall:x:$(id -g):" >> "$BUILD_CT/perf-cpu-users/group"
   exec docker run --rm --init --user "$(id -u):$(id -g)" -e HOME=/tmp/home -e NO_COLOR=1 \
-    -e SNOWFALL_PERF_WARMUP -e SNOWFALL_PERF_SAMPLE \
+    -e SNOWFALL_PERF_WARMUP -e SNOWFALL_PERF_SAMPLE -e SNOWFALL_PERF_LOOK \
     -v "$ROOT:$ROOT" -v "$BUILD_CT/perf-cpu-users/passwd:/etc/passwd:ro" -v "$BUILD_CT/perf-cpu-users/group:/etc/group:ro" \
     --shm-size 512m -w "$ROOT" "$IMAGE" bash -c '
       set -e
@@ -70,6 +70,8 @@ ln -sfn "$RUNTIME" "$WORK/runtime"
 # The KWin effect stays off in the nested KWin (only the overlay engine draws); default snow, no update checks.
 printf '[Plugins]\nsnowfallEnabled=false\n[Compositing]\nBackend=OpenGL\n' > "$WORK/config/kwinrc"
 printf '[General]\nCheckUpdates=false\n' > "$WORK/config/snowfallrc"
+# SNOWFALL_PERF_LOOK=fireflies: the heaviest look instead (full glow: a halo pass over every flake, flying, twinkling).
+[[ ${SNOWFALL_PERF_LOOK:-} == fireflies ]] && printf 'Glow=1\nBrightness=1.3\nFlakeColor=#C6FF3D\nPulseDepth=0.9\nPulseSpeed=0.25\nMotion=1\n' >> "$WORK/config/snowfallrc"
 # X sockets that exist now belong to other sessions (the live one among them): never to be used.
 BEFORE=$(ls /tmp/.X11-unix 2>/dev/null | tr '\n' ' ')
 export SNOWFALL_NESTED_XWAYLAND=1

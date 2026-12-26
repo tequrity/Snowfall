@@ -29,6 +29,8 @@ uniform float width;         // edge width, px
 uniform float seed;
 uniform float time;
 uniform float opacity;
+uniform vec3 tint;           // drift colour (white = plain snow)
+uniform float emission;      // the drift's own light when the snow glows
 in vec2 p;
 out vec4 fragColor;
 #define SAMPLE_HEIGHTS(uv) texture(heights, uv)
@@ -59,6 +61,8 @@ cbuffer DriftParams : register(b0)
     float time;
     float opacity;
     float pad0;
+    float3 tint;
+    float emission;
 };
 Texture2D heights : register(t0);
 SamplerState heightsSampler : register(s0);
@@ -179,7 +183,7 @@ vec4 snowColor(vec2 p)
         float r = length(fract(p / 2.0) - 0.5);
         col += vec3(1.0, 1.0, 1.0) * tw * smoothstep(0.55, 0.0, r) * 0.9;
     }
-    col = min(col, vec3(1.0, 1.0, 1.0));
+    col = min(col * tint + tint * emission, vec3(1.0, 1.0, 1.0)); // coloured / glowing snow keeps its shading
 
     // --- contact shadow on the surface below ----------------------------------------------------------------
     float below = -(p.y + lip);                      // px below the snow's lowest point
@@ -188,6 +192,33 @@ vec4 snowColor(vec2 p)
     vec4 snow = vec4(col, 1.0) * inside;
     vec4 shade = vec4(0.02, 0.03, 0.07, 1.0) * shadow;
     return (snow + shade * (1.0 - inside)) * opacity;
+}
+)";
+
+// ---- flakes ---------------------------------------------------------------------------------------------
+// One sprite: uv 0..1 over the square, tint = straight colour, alpha = strength, halo > 0.5 = the glow behind a
+// flake. Common GLSL/HLSL subset like Body (vec3 / mix are #defined for HLSL). Output is premultiplied. The halo
+// writes light with little alpha, so blended (ONE, ONE_MINUS_SRC_ALPHA) it mostly adds to what lies below: windows
+// under a glowing flake get lighter, the way a light lights things up.
+inline constexpr const char *FlakeBody = R"(
+vec4 flakeColor(vec2 uv, vec3 tint, float alpha, float halo)
+{
+    vec2 d = uv * 2.0 - 1.0;
+    float r = sqrt(dot(d, d));
+    if (halo > 0.5) {
+        float f = clamp(1.0 - r, 0.0, 1.0);
+        f = f * f * (0.35 + 0.65 * f);
+        return vec4(tint * (f * alpha), f * alpha * 0.25);
+    }
+    vec3 c1 = vec3(240.0, 245.0, 255.0) / 255.0;
+    vec3 c2 = vec3(235.0, 242.0, 255.0) / 255.0;
+    float a;
+    vec3 c;
+    if (r < 0.35) { a = mix(1.0, 215.0 / 255.0, r / 0.35); c = vec3(1.0, 1.0, 1.0); }
+    else if (r < 0.7) { float t = (r - 0.35) / 0.35; a = mix(215.0 / 255.0, 70.0 / 255.0, t); c = mix(vec3(1.0, 1.0, 1.0), c1, t); }
+    else if (r < 1.0) { float t = (r - 0.7) / 0.3; a = mix(70.0 / 255.0, 0.0, t); c = mix(c1, c2, t); }
+    else { a = 0.0; c = c2; }
+    return vec4(c * tint * a, a) * alpha;
 }
 )";
 

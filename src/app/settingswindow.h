@@ -9,6 +9,7 @@
 
 #include <functional>
 #include <memory>
+#include <vector>
 
 class QCheckBox;
 class QComboBox;
@@ -17,6 +18,7 @@ class QPushButton;
 class QSlider;
 class QTextBrowser;
 class QTimer;
+class QToolButton;
 class QFrame;
 
 namespace Snowfall
@@ -62,6 +64,8 @@ private:
     void save();
     void refreshState();
     void syncFormFromSettings();
+    /// Style, colour swatches and the twinkle rows follow the effect values (after any change).
+    void refreshEffects();
     void toggleEffect();
     void offerUserInstall();
     void installGnomeExtension();
@@ -84,6 +88,13 @@ private:
     QPushButton *m_bannerButton = nullptr;
     QTextBrowser *m_help = nullptr;
     QComboBox *m_mode = nullptr;
+    QComboBox *m_style = nullptr;
+    std::vector<QToolButton *> m_swatches;
+    QToolButton *m_multicolor = nullptr;
+    QToolButton *m_customColor = nullptr;
+    QWidget *m_pulseSpeed = nullptr;
+    QComboBox *m_pulseSync = nullptr;
+    QComboBox *m_motion = nullptr;
     QComboBox *m_layer = nullptr;
     QComboBox *m_theme = nullptr;
     QComboBox *m_language = nullptr;

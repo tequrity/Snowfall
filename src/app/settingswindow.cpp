@@ -1,6 +1,7 @@
 #include "settingswindow.h"
 #include "i18n.h"
 #include "language.h"
+#include "look.h"
 #include "updater.h"
 
 #include "settingsfile.h"
@@ -13,6 +14,7 @@
 
 #include <QApplication>
 #include <QCheckBox>
+#include <QColorDialog>
 #include <QComboBox>
 #include <QFile>
 #include <QFormLayout>
@@ -22,7 +24,9 @@
 #include <QKeyEvent>
 #include <QLabel>
 #include <QMessageBox>
+#include <QPainter>
 #include <QPalette>
+#include <QPixmap>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSlider>
@@ -34,6 +38,7 @@
 #include <QVBoxLayout>
 
 #include <cmath>
+#include <iterator>
 
 namespace Snowfall
 {
@@ -98,7 +103,40 @@ QPalette lightPalette()
     p.setColor(QPalette::Highlight, accent);
     p.setColor(QPalette::HighlightedText, Qt::white);
     p.setColor(QPalette::PlaceholderText, QColor(0x80, 0x85, 0x90));
+    // Greyed-out rows must look greyed out (e.g. the twinkle rows while nothing twinkles).
+    p.setColor(QPalette::Disabled, QPalette::Text, QColor(0xa0, 0xa4, 0xab));
+    p.setColor(QPalette::Disabled, QPalette::WindowText, QColor(0xa0, 0xa4, 0xab));
+    p.setColor(QPalette::Disabled, QPalette::ButtonText, QColor(0xa0, 0xa4, 0xab));
     return p;
+}
+
+// A round colour swatch for the palette buttons.
+QIcon colorIcon(const QColor &c)
+{
+    QPixmap pm(44, 44);
+    pm.fill(Qt::transparent);
+    QPainter p(&pm);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setPen(QPen(QColor(0, 0, 0, 90), 2));
+    p.setBrush(c);
+    p.drawEllipse(QRectF(3, 3, 38, 38));
+    return QIcon(pm);
+}
+
+QIcon multicolorIcon()
+{
+    QPixmap pm(44, 44);
+    pm.fill(Qt::transparent);
+    QPainter p(&pm);
+    p.setRenderHint(QPainter::Antialiasing);
+    QConicalGradient g(22, 22, 90);
+    for (size_t i = 0; i <= Look::Palette.size(); ++i) {
+        g.setColorAt(double(i) / Look::Palette.size(), QColor::fromRgb(Look::Palette[i % Look::Palette.size()]));
+    }
+    p.setPen(QPen(QColor(0, 0, 0, 90), 2));
+    p.setBrush(g);
+    p.drawEllipse(QRectF(3, 3, 38, 38));
+    return QIcon(pm);
 }
 
 QString helpHtml()
@@ -239,6 +277,133 @@ SettingsWindow::SettingsWindow(QWidget *parent)
     snow->addRow(I18n::tr("Flake size"), slider({QString(), QString(), 0.4, 3.0, 0.1, times, &Settings::flakeSize}));
     snow->addRow(I18n::tr("Fall speed"), slider({QString(), QString(), 0.2, 4.0, 0.1, times, &Settings::fallSpeed}));
 
+    QFormLayout *fx = group_(I18n::tr("Effects"));
+    m_style = new QComboBox;
+    m_style->setObjectName(QStringLiteral("style"));
+    m_style->addItem(I18n::tr("Snow"), int(Look::Style::Snow));
+    m_style->addItem(I18n::tr("Fireflies"), int(Look::Style::Fireflies));
+    m_style->addItem(I18n::tr("Garland"), int(Look::Style::Garland));
+    m_style->addItem(I18n::tr("Custom"), int(Look::Style::Custom));
+    m_style->setToolTip(I18n::tr("Ready-made looks; changing anything below makes it your own"));
+    connect(m_style, &QComboBox::currentIndexChanged, this, [this] {
+        if (m_syncing) {
+            return;
+        }
+        const auto style = static_cast<Look::Style>(m_style->currentData().toInt());
+        if (style == Look::Style::Custom) {
+            return; // nothing to apply: the current values are the custom look
+        }
+        Look::applyStyle(m_settings, style);
+        syncFormFromSettings();
+        scheduleSave();
+    });
+    fx->addRow(I18n::tr("Style"), m_style);
+
+    // Colour: palette swatches, "several colours" and a colour of one's own.
+    auto *colors = new QWidget;
+    auto *cl = new QHBoxLayout(colors);
+    cl->setContentsMargins(0, 0, 0, 0);
+    cl->setSpacing(4);
+    const QString swatchStyle = QStringLiteral("QToolButton { border: 2px solid transparent; border-radius: 15px; padding: 1px; }"
+                                               "QToolButton:checked { border-color: palette(highlight); }");
+    auto swatch = [&](const QIcon &icon, const QString &tip) {
+        auto *b = new QToolButton;
+        b->setCheckable(true);
+        b->setAutoRaise(true);
+        b->setIcon(icon);
+        b->setIconSize(QSize(22, 22));
+        b->setFixedSize(30, 30);
+        b->setToolTip(tip);
+        b->setStyleSheet(swatchStyle);
+        cl->addWidget(b);
+        return b;
+    };
+    static const char *const colorNames[] = {QT_TRANSLATE_NOOP("snowfall", "White"), QT_TRANSLATE_NOOP("snowfall", "Ice blue"),
+                                             QT_TRANSLATE_NOOP("snowfall", "Gold"), QT_TRANSLATE_NOOP("snowfall", "Firefly"),
+                                             QT_TRANSLATE_NOOP("snowfall", "Pink"), QT_TRANSLATE_NOOP("snowfall", "Lilac"),
+                                             QT_TRANSLATE_NOOP("snowfall", "Red"), QT_TRANSLATE_NOOP("snowfall", "Green")};
+    static_assert(std::size(colorNames) == Look::Palette.size());
+    for (size_t i = 0; i < Look::Palette.size(); ++i) {
+        const unsigned rgb = Look::Palette[i];
+        QToolButton *b = swatch(colorIcon(QColor::fromRgb(rgb)), I18n::tr(colorNames[i]));
+        b->setObjectName(QStringLiteral("swatch-%1").arg(colorName(rgb).mid(1)));
+        connect(b, &QToolButton::clicked, this, [this, rgb] {
+            m_settings.colorMode = ColorMode::Single;
+            m_settings.flakeColor = rgb;
+            scheduleSave();
+        });
+        m_swatches.push_back(b);
+    }
+    m_multicolor = swatch(multicolorIcon(), I18n::tr("Several colours, like a garland"));
+    m_multicolor->setObjectName(QStringLiteral("swatch-multicolor"));
+    connect(m_multicolor, &QToolButton::clicked, this, [this] {
+        m_settings.colorMode = ColorMode::Multicolor;
+        scheduleSave();
+    });
+    m_customColor = swatch(QIcon(), I18n::tr("A colour of your own"));
+    m_customColor->setObjectName(QStringLiteral("swatch-custom"));
+    m_customColor->setText(QStringLiteral("…"));
+    m_customColor->setToolButtonStyle(Qt::ToolButtonTextOnly);
+    connect(m_customColor, &QToolButton::clicked, this, [this] {
+        const QColor c = QColorDialog::getColor(QColor::fromRgb(m_settings.flakeColor), this, I18n::tr("Snow colour"));
+        if (c.isValid()) {
+            m_settings.colorMode = ColorMode::Single;
+            m_settings.flakeColor = c.rgb() & 0xFFFFFF;
+            scheduleSave();
+        }
+        refreshEffects(); // a cancelled dialog must not leave the button checked
+    });
+    cl->addStretch(1);
+    fx->addRow(I18n::tr("Colour"), colors);
+
+    fx->addRow(I18n::tr("Brightness"), slider({QString(), I18n::tr("Above 100 % the flakes shine around themselves"), 0.3, 2.0,
+                                                 0.05, percent, &Settings::brightness}));
+    fx->addRow(I18n::tr("Glow"), slider({QString(), I18n::tr("A soft light around every flake that lights up what lies below it"),
+                                           0, 1, 0.05, percent, &Settings::glow}));
+    fx->addRow(I18n::tr("Twinkle strength"), slider({QString(), I18n::tr("0 — steady light; 100 % — flakes fade out completely"), 0,
+                                                       1, 0.05, percent, &Settings::pulseDepth}));
+    m_pulseSpeed = slider({QString(), I18n::tr("All the way to the right: steady light"), 0, 1, 0.05,
+                           [](double v) {
+                               const double period = Look::pulsePeriod(v);
+                               return period <= 0 ? I18n::tr("steady") : I18n::tr("every %1 s").arg(period, 0, 'f', 1);
+                           },
+                           &Settings::pulseSpeed});
+    m_pulseSpeed->setObjectName(QStringLiteral("pulseSpeed"));
+    fx->addRow(I18n::tr("Twinkle speed"), m_pulseSpeed);
+    m_pulseSync = new QComboBox;
+    m_pulseSync->setObjectName(QStringLiteral("pulseSync"));
+    m_pulseSync->addItem(I18n::tr("Each flake on its own"), int(PulseSync::Random));
+    m_pulseSync->addItem(I18n::tr("In a wave across the screen"), int(PulseSync::Wave));
+    m_pulseSync->addItem(I18n::tr("All together"), int(PulseSync::Together));
+    connect(m_pulseSync, &QComboBox::currentIndexChanged, this, [this] {
+        if (!m_syncing) {
+            m_settings.pulseSync = static_cast<PulseSync>(m_pulseSync->currentData().toInt());
+            scheduleSave();
+        }
+    });
+    m_syncers.push_back([this] {
+        m_pulseSync->setCurrentIndex(m_pulseSync->findData(int(m_settings.pulseSync)));
+    });
+    fx->addRow(I18n::tr("How they twinkle"), m_pulseSync);
+    m_motion = new QComboBox;
+    m_motion->setObjectName(QStringLiteral("motion"));
+    m_motion->addItem(I18n::tr("Falls like snow"), int(Motion::Fall));
+    m_motion->addItem(I18n::tr("Flies around like fireflies"), int(Motion::Hover));
+    m_motion->setToolTip(I18n::tr("Fireflies fly around in the air and never settle on windows"));
+    connect(m_motion, &QComboBox::currentIndexChanged, this, [this] {
+        if (!m_syncing) {
+            m_settings.motion = static_cast<Motion>(m_motion->currentData().toInt());
+            scheduleSave();
+        }
+    });
+    m_syncers.push_back([this] {
+        m_motion->setCurrentIndex(m_motion->findData(int(m_settings.motion)));
+    });
+    fx->addRow(I18n::tr("Motion"), m_motion);
+    m_syncers.push_back([this] {
+        refreshEffects();
+    });
+
     QFormLayout *wind = group_(I18n::tr("Wind"));
     wind->addRow(I18n::tr("Strength"), slider({QString(), I18n::tr("0 — no wind"), 0, 200, 1,
                                                  [](double v) { return I18n::tr("%1 px/s").arg(std::lround(v)); },
@@ -249,6 +414,7 @@ SettingsWindow::SettingsWindow(QWidget *parent)
 
     QFormLayout *drift = group_(I18n::tr("Drifts"));
     m_mode = new QComboBox;
+    m_mode->setObjectName(QStringLiteral("accumulateMode"));
     m_mode->addItem(I18n::tr("On all windows"), int(AccumulateMode::AllWindows));
     m_mode->addItem(I18n::tr("Only on inactive windows"), int(AccumulateMode::InactiveOnly));
     m_mode->addItem(I18n::tr("Only on the active window"), int(AccumulateMode::ActiveOnly));
@@ -282,6 +448,7 @@ SettingsWindow::SettingsWindow(QWidget *parent)
 
     QFormLayout *look = group_(I18n::tr("Appearance"));
     m_layer = new QComboBox;
+    m_layer->setObjectName(QStringLiteral("layer"));
     m_layer->addItem(I18n::tr("Above windows"), int(SnowLayer::AboveWindows));
     m_layer->addItem(I18n::tr("Only on the desktop, behind windows"), int(SnowLayer::BehindWindows));
     connect(m_layer, &QComboBox::currentIndexChanged, this, [this] {
@@ -564,6 +731,37 @@ QWidget *SettingsWindow::slider(const SliderSpec &spec)
     return w;
 }
 
+void SettingsWindow::refreshEffects()
+{
+    if (!m_style) {
+        return;
+    }
+    const bool syncing = m_syncing;
+    m_syncing = true;
+    m_style->setCurrentIndex(m_style->findData(int(Look::styleOf(m_settings))));
+    const bool single = m_settings.colorMode == ColorMode::Single;
+    bool inPalette = false;
+    for (size_t i = 0; i < m_swatches.size(); ++i) {
+        const bool on = single && m_settings.flakeColor == Look::Palette[i];
+        inPalette |= on;
+        m_swatches[i]->setChecked(on);
+    }
+    m_multicolor->setChecked(!single);
+    const bool custom = single && !inPalette;
+    m_customColor->setChecked(custom);
+    if (custom) {
+        m_customColor->setIcon(colorIcon(QColor::fromRgb(m_settings.flakeColor)));
+        m_customColor->setToolButtonStyle(Qt::ToolButtonIconOnly);
+    } else {
+        m_customColor->setIcon(QIcon());
+        m_customColor->setToolButtonStyle(Qt::ToolButtonTextOnly);
+    }
+    const bool twinkles = m_settings.pulseDepth > 0;
+    m_pulseSpeed->setEnabled(twinkles);
+    m_pulseSync->setEnabled(twinkles);
+    m_syncing = syncing;
+}
+
 void SettingsWindow::syncFormFromSettings()
 {
     m_syncing = true;
@@ -584,6 +782,7 @@ void SettingsWindow::setSettings(const Settings &s)
 
 void SettingsWindow::scheduleSave()
 {
+    refreshEffects();
     if (!m_syncing) {
         m_saveTimer->start();
     }

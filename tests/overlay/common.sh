@@ -116,3 +116,35 @@ PY
   out=$(stats | python3 -c "$py" "$1" "${2:-screens}") || FAILED=1
   echo "$out"
 }
+
+# The fireflies style on the overlay: yellow-green lights with a glow, flying, settling nowhere. Restarts the daemon
+# with that style. effects_check "<screenshot command; the png path is appended>" <x0> <y0> <x1> <y1>
+# (a region without windows, in screenshot pixels) [light]. On a dark region the glow is measured too; "light" = the
+# background there is white, where added light cannot show, so only the colour is checked. The snow settings are put back afterwards (the daemon keeps
+# the fireflies until it is restarted: callers turn it off next).
+effects_check() {
+  local shot=$1 x0=$2 y0=$3 x1=$4 y1=$5
+  cp "$XDG_CONFIG_HOME/snowfallrc" "$WORK/snowfallrc.before-fireflies"
+  _effects_check "$shot" "$x0" "$y0" "$x1" "$y1" "${6:-dark}"
+  cp "$WORK/snowfallrc.before-fireflies" "$XDG_CONFIG_HOME/snowfallrc"
+}
+_effects_check() {
+  local shot=$1 x0=$2 y0=$3 x1=$4 y1=$5 bg=$6 png="$WORK/fireflies.png" ff gl g
+  printf '[General]\nDensity=150\nFlakeSize=1.6\nMeltRate=0\nCheckUpdates=false\nFlakeColor=#C6FF3D\nBrightness=1.3\nGlow=0.7\nPulseDepth=0.4\nPulseSpeed=0.25\nMotion=1\n' \
+    > "$XDG_CONFIG_HOME/snowfallrc"
+  # restart: a fresh daemon (it waits for the old one to quit), so the fireflies start with no snow lying anywhere.
+  "$SF" restart 2>"$WORK/on-fireflies.log" || { fail "snowfall restart with fireflies: $(cat "$WORK/on-fireflies.log")"; return; }
+  sleep 6
+  eval "$shot \"\$png\"" >/dev/null 2>&1 || { fail "no screenshot of the fireflies"; return; }
+  ff=$(python3 "$OVERLAY_HERE/../nested/colour.py" "$png" firefly "$x0" "$y0" "$x1" "$y1")
+  gl=$(python3 "$OVERLAY_HERE/../nested/colour.py" "$png" glow "$x0" "$y0" "$x1" "$y1")
+  if [[ $bg == light ]]; then
+    check "${ff:-0} > 20" && ok "fireflies are yellow-green ($ff px; white background: the glow cannot show)" \
+      || fail "no yellow-green fireflies ($ff px)"
+  else
+    check "${ff:-0} > 20 and ${gl:-0} > ${ff:-0} * 2" && ok "fireflies glow yellow-green ($ff px bright, $gl px of light)" \
+    || fail "no glowing fireflies ($ff px bright, $gl px of light)"
+  fi
+  g=$(field 'd["groundVolume"] + d["driftVolume"]')
+  check "${g:-1} == 0" && ok "fireflies settle nowhere" || fail "fireflies landed: $(stats)"
+}

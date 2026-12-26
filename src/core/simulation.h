@@ -62,6 +62,9 @@ struct Flake {
     int home = 0; // screen index it respawns on
     // Loose snow shaken off a window falls down in front of it and never lands back on that window (0 = none).
     std::uint64_t from = 0;
+    // Look (see look.h): colour index for Multicolor, pulse phase and tempo, all 0..1 except tint.
+    std::uint8_t tint = 0;
+    float pulsePhase = 0, pulseRate = 0.5f;
 };
 
 /// A horizontal interval of a window's top edge that is not covered by windows above.
@@ -167,12 +170,14 @@ private:
     double bottomAt(double x, int home) const;
     bool roomAbove(const Rect &r) const;
     bool tryLand(Flake &f, double prevBottom);
+    void hover(Flake &f, double dt, double wind);
     void account(const Flake &f, double gain);
     void meltDrift(Drift &d, double dt, double rate);
 
     Settings m_settings;
     Wind m_wind;
     std::mt19937 m_rng;
+    std::mt19937 m_lookRng; // separate stream: the look never changes where flakes fall
     std::vector<ScreenInfo> m_screens;
     std::vector<Drift> m_ground;
     std::vector<Flake> m_flakes;

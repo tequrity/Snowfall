@@ -36,6 +36,14 @@ private Q_SLOTS:
         s.windStrength = 80;
         s.accumulateMode = AccumulateMode::InactiveOnly;
         s.layer = SnowLayer::BehindWindows;
+        s.colorMode = ColorMode::Multicolor;
+        s.flakeColor = 0xC6FF3D;
+        s.brightness = 1.6;
+        s.glow = 0.7;
+        s.pulseDepth = 0.9;
+        s.pulseSpeed = 1.0;
+        s.pulseSync = PulseSync::Wave;
+        s.motion = Motion::Hover;
         s.theme = Theme::Dark;
         s.language = Language::Ukrainian;
         KConfigStore g(cfg.group(configGroupName()));
@@ -61,6 +69,60 @@ private Q_SLOTS:
         QCOMPARE(s.windGustiness, 0.0);
         QCOMPARE(s.accumulateMode, AccumulateMode::AllWindows);
         QCOMPARE(s.language, Language::English);
+    }
+    void effectsDefaultToPlainWhiteSnow()
+    {
+        // A 1.5 config has none of the effect keys: it must keep looking and moving exactly as before.
+        const Settings d;
+        QCOMPARE(d.colorMode, ColorMode::Single);
+        QCOMPARE(d.flakeColor, 0xFFFFFFu);
+        QCOMPARE(d.brightness, 1.0);
+        QCOMPARE(d.glow, 0.0);
+        QCOMPARE(d.pulseDepth, 0.0);
+        QCOMPARE(d.motion, Motion::Fall);
+    }
+    void colorIsStoredAsHexText()
+    {
+        QTemporaryDir dir;
+        KConfig cfg(dir.filePath(QStringLiteral("snowfallrc")), KConfig::SimpleConfig);
+        KConfigStore g(cfg.group(configGroupName()));
+        Settings s;
+        s.flakeColor = 0x0A0bC6;
+        s.save(g);
+        QCOMPARE(cfg.group(configGroupName()).readEntry("FlakeColor", QString()), QStringLiteral("#0A0BC6"));
+    }
+    void badEffectValuesFallBack_data()
+    {
+        QTest::addColumn<QString>("color");
+        QTest::addColumn<unsigned>("expected");
+        QTest::newRow("no hash") << QStringLiteral("ff8cc6") << 0xFF8CC6u;
+        QTest::newRow("lower case") << QStringLiteral("#c6ff3d") << 0xC6FF3Du;
+        QTest::newRow("short") << QStringLiteral("#fff") << 0xFFFFFFu;
+        QTest::newRow("not hex") << QStringLiteral("#zzzzzz") << 0xFFFFFFu;
+        QTest::newRow("name") << QStringLiteral("pink") << 0xFFFFFFu;
+        QTest::newRow("empty") << QString() << 0xFFFFFFu;
+    }
+    void badEffectValuesFallBack()
+    {
+        QFETCH(QString, color);
+        QFETCH(unsigned, expected);
+        QTemporaryDir dir;
+        KConfig cfg(dir.filePath(QStringLiteral("snowfallrc")), KConfig::SimpleConfig);
+        KConfigGroup g = cfg.group(configGroupName());
+        g.writeEntry("FlakeColor", color);
+        g.writeEntry("Glow", 7.0);
+        g.writeEntry("Brightness", -1.0);
+        g.writeEntry("PulseSync", 9);
+        g.writeEntry("Motion", -2);
+        g.writeEntry("ColorMode", 5);
+        Settings s;
+        s.load(KConfigStore(g));
+        QCOMPARE(s.flakeColor, expected);
+        QCOMPARE(s.glow, 1.0);
+        QCOMPARE(s.brightness, 0.3);
+        QCOMPARE(s.pulseSync, PulseSync::Random);
+        QCOMPARE(s.motion, Motion::Fall);
+        QCOMPARE(s.colorMode, ColorMode::Single);
     }
     void migrationStampsVersionAndKeepsUserValues()
     {
@@ -123,6 +185,10 @@ private Q_SLOTS:
         s.accumulateMode = AccumulateMode::ActiveOnly;
         s.theme = Theme::Light;
         s.language = Language::English;
+        s.flakeColor = 0xFF8CC6;
+        s.glow = 0.4;
+        s.pulseSync = PulseSync::Together;
+        s.motion = Motion::Hover;
         {
             QSettingsStore st(path);
             s.save(st);

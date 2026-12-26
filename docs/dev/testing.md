@@ -11,7 +11,7 @@ test needs).
 | Overlay performance, real GPU | `./snowfall.sh test perf` | ~1 min | nested KWin on the host |
 | Overlay performance, no GPU | `./snowfall.sh test perf cpu` | ~2 min (+ build) | dev container (CI) |
 | Overlay engine end-to-end | `./snowfall.sh test --overlay` | a few min | dev container (CI) |
-| Nested KWin smoke | `./snowfall.sh test --nested` | ~1 min | nested KWin on the host |
+| Nested KWin smoke, hot reload, effects (colour, glow, fireflies) | `./snowfall.sh test --nested` | ~2 min | nested KWin on the host |
 
 ## Physics invariants (`tests/physics/test_physics.cpp`)
 
@@ -116,11 +116,12 @@ every end-to-end suite runs `SNOWFALL_RELEASE_RUNS` times (default 5) and a sing
 |---|---|
 | `hygiene` | no secrets, keys, `builds/` or local dev files tracked; no forbidden words (other projects' names, personal paths) — the list is the local file `~/.runtime/snowfall/forbidden-words`, one per line, never committed; tree committed; `CHANGELOG.md` has the version without TODO |
 | `translations` | every UI string has a Ukrainian translation |
-| `unit`, `soak` | ctest, and the long physics runs |
-| `overlay` | x11, sway, kwin, multimon-x11/sway/kwin, hyprland — each N times |
+| `unit`, `soak` | ctest, and the long physics runs (fireflies included: they must stay in the air of their screen) |
+| `nested` | the KWin effect in a nested KWin: drifts, shaking, hot reload; a chosen colour reaches flakes and drifts, fireflies glow and never land (`tests/nested/effects.sh`) |
+| `overlay` | x11, sway, kwin, multimon-x11/sway/kwin, hyprland — each N times; x11, sway and hyprland also check that fireflies glow and settle nowhere |
 | `sources` | window-source suites against live compositors, N times |
 | `updates` | updater end-to-end against a fake GitHub, every package kind |
-| `perf-cpu`, `perf-gpu` | overlay CPU share and fps in a container (llvmpipe) and in a nested KWin on the GPU |
+| `perf-cpu`, `perf-gpu`, `perf-gpu-fireflies` | overlay CPU share and fps in a container (llvmpipe) and in a nested KWin on the GPU; the last one with the heaviest look (`SNOWFALL_PERF_LOOK=fireflies`: full glow, a halo pass over every flake) |
 | `build`, `no-test-build` | every package; none of them contains the updater test build |
 | `packages` | clean install, upgrade from the previous release, render smoke, per distribution |
 | `windows` | build, unit tests, end-to-end and installer checks in the Windows VM |

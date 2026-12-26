@@ -92,6 +92,7 @@ for out in "HEADLESS-2 0 0 140 760" "HEADLESS-3 0 0 1200 860"; do
     fail "grim could not capture $out"
   fi
 done
+effects_check "grim -o HEADLESS-3" 0 0 1200 860 light
 "$SF" off 2>/dev/null; sleep 0.8
 "$SF" status >/dev/null; [[ $? == 1 ]] && ok "off: status says off" || fail "status after off"
 hyprctl -j layers | grep -q snowfall-overlay && fail "overlay layer surface still there after off" || ok "overlay gone after off"

@@ -15,7 +15,10 @@
 #include <QPainter>
 #include <QRadialGradient>
 #include <QVector2D>
+#include <QVector3D>
 #include <QVector4D>
+#include <cstddef>
+#include <span>
 #include <cmath>
 #include <cstdint>
 
@@ -178,12 +181,115 @@ void Renderer::ensureTextures()
     }
 }
 
+double Renderer::seconds()
+{
+    if (!m_clock.isValid()) {
+        m_clock.start();
+    }
+    return std::fmod(m_clock.elapsed() / 1000.0, 3600.0);
+}
+
+// Flake sprites carry everything in KWin's two vertex attributes (KWin's vertex buffers know only these two):
+// position = (x, y, u, v), texcoord = (r, g, b, alpha), alpha < 0 marks a halo.
+namespace
+{
+const char *FlakeShaderVs = R"(
+uniform mat4 modelViewProjectionMatrix;
+in vec4 position;
+in vec4 texcoord;
+out vec2 uv;
+out vec4 tintAlpha;
+void main()
+{
+    uv = position.zw;
+    tintAlpha = texcoord;
+    gl_Position = modelViewProjectionMatrix * vec4(position.xy, 0.0, 1.0);
+}
+)";
+const char *FlakeShaderFsHead = R"(
+uniform float opacity;
+in vec2 uv;
+in vec4 tintAlpha;
+out vec4 fragColor;
+)";
+const char *FlakeShaderFsMain = R"(
+void main()
+{
+    float halo = tintAlpha.a < 0.0 ? 1.0 : 0.0;
+    fragColor = flakeColor(uv, tintAlpha.rgb, abs(tintAlpha.a), halo) * opacity;
+}
+)";
+struct FlakeVertex {
+    float x, y, u, v;
+    float r, g, b, a;
+};
+} // namespace
+
+bool Renderer::ensureFlakeShader()
+{
+    if (m_flakeShaderTried) {
+        return m_flakeShader && m_flakeShader->isValid();
+    }
+    m_flakeShaderTried = true;
+    const OpenGlContext *ctx = OpenGlContext::currentContext();
+    const QByteArray header = ctx && ctx->isOpenGLES() ? QByteArrayLiteral("#version 300 es\nprecision highp float;\n")
+                                                       : QByteArrayLiteral("#version 140\n");
+    m_flakeShader = ShaderManager::instance()->generateCustomShader(ShaderTrait::MapTexture, header + FlakeShaderVs,
+                                                                    header + FlakeShaderFsHead + Shader::FlakeBody + FlakeShaderFsMain);
+    if (!m_flakeShader || !m_flakeShader->isValid()) {
+        qWarning("snowfall: flake shader failed, drawing plain white flakes");
+        m_flakeShader.reset();
+        return false;
+    }
+    return true;
+}
+
 void Renderer::drawFlakes(const RenderTarget &target, const RenderViewport &viewport, const std::vector<Flake> &flakes,
                           const QRectF &clip, double opacity)
 {
     ensureTextures();
     const double scale = viewport.scale();
-    // Group by brightness so each group is one draw call with a single modulation constant.
+    if (ensureFlakeShader()) {
+        Look::sprites(flakes, seconds(), m_look, m_sprites);
+        std::vector<FlakeVertex> verts;
+        verts.reserve(m_sprites.size() * 6);
+        for (const Look::Sprite &sp : m_sprites) {
+            if (sp.x + sp.half < clip.left() || sp.x - sp.half > clip.right() || sp.y + sp.half < clip.top()
+                || sp.y - sp.half > clip.bottom()) {
+                continue;
+            }
+            const float x0 = float((sp.x - sp.half) * scale), x1 = float((sp.x + sp.half) * scale);
+            const float y0 = float((sp.y - sp.half) * scale), y1 = float((sp.y + sp.half) * scale);
+            const float a = sp.halo ? -sp.alpha : sp.alpha;
+            const FlakeVertex q[4] = {{x0, y0, 0, 0, sp.color.r, sp.color.g, sp.color.b, a},
+                                      {x1, y0, 1, 0, sp.color.r, sp.color.g, sp.color.b, a},
+                                      {x1, y1, 1, 1, sp.color.r, sp.color.g, sp.color.b, a},
+                                      {x0, y1, 0, 1, sp.color.r, sp.color.g, sp.color.b, a}};
+            verts.insert(verts.end(), {q[0], q[1], q[2], q[0], q[2], q[3]});
+        }
+        if (verts.empty()) {
+            return;
+        }
+        static constexpr GLVertexAttrib layout[] = {
+            {VA_Position, 4, GL_FLOAT, offsetof(FlakeVertex, x)},
+            {VA_TexCoord, 4, GL_FLOAT, offsetof(FlakeVertex, r)},
+        };
+        GLVertexBuffer *vbo = GLVertexBuffer::streamingBuffer();
+        vbo->reset();
+        vbo->setAttribLayout(std::span(layout), sizeof(FlakeVertex));
+        vbo->setData(verts.data(), verts.size() * sizeof(FlakeVertex));
+        vbo->setVertexCount(int(verts.size()));
+        ShaderManager::instance()->pushShader(m_flakeShader.get());
+        m_flakeShader->setUniform(GLShader::Mat4Uniform::ModelViewProjectionMatrix, viewport.projectionMatrix());
+        m_flakeShader->setUniform("opacity", float(opacity));
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA); // premultiplied alpha; halos are mostly light (little alpha)
+        vbo->render(GL_TRIANGLES);
+        glDisable(GL_BLEND);
+        ShaderManager::instance()->popShader();
+        return;
+    }
+    // Fallback without the shader: plain white flakes grouped by brightness (one modulation constant per group).
     static constexpr int Buckets = 4;
     std::vector<GLVertex2D> verts[Buckets];
     for (const Flake &f : flakes) {
@@ -379,8 +485,11 @@ void Renderer::drawDrift(const RenderTarget &target, const RenderViewport &viewp
     m_driftShader->setUniform("texWidth", float(HeightTexels));
     m_driftShader->setUniform("width", float(drift.width()));
     m_driftShader->setUniform("seed", float(std::fmod(x * 0.0137 + y * 0.0071, 97.0)));
-    m_driftShader->setUniform("time", float(std::fmod(m_clock.elapsed() / 1000.0, 3600.0)));
+    m_driftShader->setUniform("time", float(seconds()));
     m_driftShader->setUniform("opacity", float(opacity));
+    const Look::DriftLook look = Look::driftLook(m_look, seconds());
+    m_driftShader->setUniform("tint", QVector3D(look.tint.r, look.tint.g, look.tint.b));
+    m_driftShader->setUniform("emission", look.emission);
     glEnable(GL_BLEND);
     glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
     m_heights->bind();

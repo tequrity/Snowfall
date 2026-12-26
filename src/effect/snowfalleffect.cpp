@@ -149,6 +149,7 @@ void SnowfallEffect::reconfigure(ReconfigureFlags)
     const KConfigStore store(config->group(configGroupName()));
     m_settings.load(store);
     m_sim.configure(m_settings);
+    m_renderer.setLook(m_sim.settings());
     effects->addRepaintFull();
 }
 

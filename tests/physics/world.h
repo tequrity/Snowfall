@@ -101,6 +101,7 @@ public:
         s.maxGroundHeight = extreme(2, 120, 18);
         s.meltRate = extreme(0, 60, 2);
         s.shakeSensitivity = extreme(0, 1, 0.5);
+        s.motion = chance(0.2) ? Snowfall::Motion::Hover : Snowfall::Motion::Fall; // fireflies
         s.sanitize();
         return s;
     }
@@ -400,6 +401,13 @@ public:
                 return fail(QStringLiteral("flake r=%1 volume=%2 alpha=%3").arg(f.r).arg(f.volume).arg(f.alpha));
             }
             (f.loose ? loose : regular)++;
+            // Fireflies stay in the air of a screen: never above it, never down on the ground.
+            if (!f.loose && s.motion == Snowfall::Motion::Hover && f.home >= 0 && f.home < static_cast<int>(screens.size())) {
+                const ScreenInfo &sc = sim.screens()[f.home];
+                if (f.y < sc.geometry.y || f.y > std::max(sc.geometry.y + 12.0, sc.groundY)) {
+                    return fail(QStringLiteral("firefly at y=%1 outside screen %2 (%3..%4)").arg(f.y).arg(f.home).arg(sc.geometry.y).arg(sc.groundY));
+                }
+            }
         }
         if (regular != expectedPool()) {
             fail(QStringLiteral("%1 falling flakes, expected %2").arg(regular).arg(expectedPool()));

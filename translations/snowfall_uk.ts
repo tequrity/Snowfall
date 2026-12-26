@@ -849,5 +849,153 @@ the snow over the windows. `snowfall on` starts it by itself.
         <source>The desktop has no compositor, so a transparent snow window is impossible. Turn on compositing in the window manager&apos;s settings (or start one, e.g. picom).</source>
         <translation>На робочому столі немає композитора, тому прозоре вікно зі снігом неможливе. Увімкніть композитинг у налаштуваннях віконного менеджера (або запустіть його, напр. picom).</translation>
     </message>
+    <message>
+        <source>Effects</source>
+        <translation>Ефекти</translation>
+    </message>
+    <message>
+        <source>Snow</source>
+        <translation>Сніг</translation>
+    </message>
+    <message>
+        <source>Fireflies</source>
+        <translation>Світлячки</translation>
+    </message>
+    <message>
+        <source>Garland</source>
+        <translation>Гірлянда</translation>
+    </message>
+    <message>
+        <source>Custom</source>
+        <translation>Свій</translation>
+    </message>
+    <message>
+        <source>Ready-made looks; changing anything below makes it your own</source>
+        <translation>Готові варіанти вигляду; будь-яка зміна нижче робить його вашим власним</translation>
+    </message>
+    <message>
+        <source>Style</source>
+        <translation>Стиль</translation>
+    </message>
+    <message>
+        <source>White</source>
+        <translation>Білий</translation>
+    </message>
+    <message>
+        <source>Ice blue</source>
+        <translation>Крижаний</translation>
+    </message>
+    <message>
+        <source>Gold</source>
+        <translation>Золотий</translation>
+    </message>
+    <message>
+        <source>Firefly</source>
+        <translation>Світлячковий</translation>
+    </message>
+    <message>
+        <source>Pink</source>
+        <translation>Рожевий</translation>
+    </message>
+    <message>
+        <source>Lilac</source>
+        <translation>Бузковий</translation>
+    </message>
+    <message>
+        <source>Red</source>
+        <translation>Червоний</translation>
+    </message>
+    <message>
+        <source>Green</source>
+        <translation>Зелений</translation>
+    </message>
+    <message>
+        <source>Several colours, like a garland</source>
+        <translation>Різнокольоровий, як гірлянда</translation>
+    </message>
+    <message>
+        <source>A colour of your own</source>
+        <translation>Свій колір</translation>
+    </message>
+    <message>
+        <source>Snow colour</source>
+        <translation>Колір снігу</translation>
+    </message>
+    <message>
+        <source>Colour</source>
+        <translation>Колір</translation>
+    </message>
+    <message>
+        <source>Brightness</source>
+        <translation>Яскравість</translation>
+    </message>
+    <message>
+        <source>Above 100 % the flakes shine around themselves</source>
+        <translation>Понад 100 % сніжинки сяють навколо себе</translation>
+    </message>
+    <message>
+        <source>Glow</source>
+        <translation>Світіння</translation>
+    </message>
+    <message>
+        <source>A soft light around every flake that lights up what lies below it</source>
+        <translation>М&apos;яке світло навколо кожної сніжинки, що підсвічує те, що під нею</translation>
+    </message>
+    <message>
+        <source>Twinkle strength</source>
+        <translation>Сила мерехтіння</translation>
+    </message>
+    <message>
+        <source>0 — steady light; 100 % — flakes fade out completely</source>
+        <translation>0 — рівне світло; 100 % — сніжинки згасають повністю</translation>
+    </message>
+    <message>
+        <source>All the way to the right: steady light</source>
+        <translation>Повністю праворуч: постійне світло</translation>
+    </message>
+    <message>
+        <source>steady</source>
+        <translation>постійно</translation>
+    </message>
+    <message>
+        <source>every %1 s</source>
+        <translation>кожні %1 с</translation>
+    </message>
+    <message>
+        <source>Twinkle speed</source>
+        <translation>Швидкість мерехтіння</translation>
+    </message>
+    <message>
+        <source>Each flake on its own</source>
+        <translation>Кожна сама по собі</translation>
+    </message>
+    <message>
+        <source>In a wave across the screen</source>
+        <translation>Хвилею по екрану</translation>
+    </message>
+    <message>
+        <source>All together</source>
+        <translation>Усі разом</translation>
+    </message>
+    <message>
+        <source>How they twinkle</source>
+        <translation>Як мерехтять</translation>
+    </message>
+    <message>
+        <source>Falls like snow</source>
+        <translation>Падає, як сніг</translation>
+    </message>
+    <message>
+        <source>Flies around like fireflies</source>
+        <translation>Літає, як світлячки</translation>
+    </message>
+    <message>
+        <source>Fireflies fly around in the air and never settle on windows</source>
+        <translation>Світлячки літають у повітрі й не сідають на вікна</translation>
+    </message>
+    <message>
+        <source>Motion</source>
+        <translation>Рух</translation>
+    </message>
 </context>
 </TS>

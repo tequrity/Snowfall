@@ -3,6 +3,7 @@
 // (src/effect/snowshader.h). No KWin headers: plain QOpenGLFunctions on the surface's own context.
 #pragma once
 
+#include "look.h"
 #include "simulation.h"
 
 #include <QOpenGLFunctions>
@@ -33,10 +34,11 @@ public:
     /// Start a frame: framebuffer `fbWidth`×`fbHeight` device pixels showing the simulation area whose top-left is
     /// (originX, originY); `scale` = device pixels per simulation pixel. Clears to transparent.
     void begin(int fbWidth, int fbHeight, double originX, double originY, double scale);
-    void drawFlakes(const std::vector<Flake> &flakes);
+    /// Flakes with the colour, glow and pulsing of `look` at `time` seconds (look.h).
+    void drawFlakes(const std::vector<Flake> &flakes, const Settings &look, double time);
     /// A drift lying on a horizontal edge whose left end is at (x, y), simulation coordinates. `visible` limits it
     /// to the uncovered parts of the edge (nullptr = draw it whole).
-    void drawDrift(const Drift &drift, double x, double y, const std::vector<Segment> *visible, double time);
+    void drawDrift(const Drift &drift, double x, double y, const std::vector<Segment> *visible, const Settings &look, double time);
     void end();
 
 private:
@@ -51,12 +53,14 @@ private:
 
     Program m_flake, m_drift;
     GLint m_driftHeights = -1, m_driftTexWidth = -1, m_driftWidth = -1, m_driftSeed = -1, m_driftTime = -1, m_driftOpacity = -1;
+    GLint m_driftTint = -1, m_driftEmission = -1;
     GLuint m_heights = 0, m_vbo = 0;
     bool m_ready = false;
     bool m_software = false;
     int m_fbW = 0, m_fbH = 0;
     double m_originX = 0, m_originY = 0, m_scale = 1;
     std::vector<float> m_scratch;
+    std::vector<Look::Sprite> m_sprites;
     std::vector<unsigned char> m_row;
 };
 

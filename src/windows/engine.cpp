@@ -377,18 +377,18 @@ void Engine::run(std::shared_ptr<Shared> shared, const std::function<void(const 
                     continue;
                 }
                 const std::vector<Segment> visible = sim.visibleTopEdge(w.id);
-                renderer.drawDrift(*d, w.rect.x, w.rect.y, &visible, time);
+                renderer.drawDrift(*d, w.rect.x, w.rect.y, &visible, sim.settings(), time);
             }
             if (settings.groundEnabled) {
                 for (size_t s = 0; s < world.screens.size(); ++s) {
                     if (const Drift *g = sim.ground(int(s)); g && !world.screens[s].hidden) {
                         const ScreenInfo &sc = world.screens[s];
                         const double left = sc.groundRight > sc.groundLeft ? sc.groundLeft : sc.geometry.x;
-                        renderer.drawDrift(*g, left, sc.groundY, nullptr, time);
+                        renderer.drawDrift(*g, left, sc.groundY, nullptr, sim.settings(), time);
                     }
                 }
             }
-            renderer.drawFlakes(sim.flakes());
+            renderer.drawFlakes(sim.flakes(), sim.settings(), time);
             o->present();
         }
         if (raise) {

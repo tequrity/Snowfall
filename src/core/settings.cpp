@@ -37,7 +37,27 @@ bool strictBool(const QVariant &v, bool fallback)
     }
     return fallback;
 }
+
+// "#RRGGBB" (also without '#'); anything else gives the fallback.
+unsigned parseColor(const QString &text, unsigned fallback)
+{
+    QString t = text.trimmed();
+    if (t.startsWith(QLatin1Char('#'))) {
+        t.remove(0, 1);
+    }
+    if (t.size() != 6) {
+        return fallback;
+    }
+    bool ok = false;
+    const unsigned v = t.toUInt(&ok, 16);
+    return ok ? v : fallback;
+}
 } // namespace
+
+QString colorName(unsigned rgb)
+{
+    return QStringLiteral("#%1").arg(rgb & 0xFFFFFF, 6, 16, QLatin1Char('0')).toUpper();
+}
 
 void Settings::sanitize()
 {
@@ -52,6 +72,21 @@ void Settings::sanitize()
     maxGroundHeight = std::clamp(maxGroundHeight, 2.0, 120.0);
     meltRate = std::clamp(meltRate, 0.0, 60.0);
     shakeSensitivity = std::clamp(shakeSensitivity, 0.0, 1.0);
+    flakeColor &= 0xFFFFFF;
+    brightness = std::clamp(brightness, 0.3, 2.0);
+    glow = std::clamp(glow, 0.0, 1.0);
+    pulseDepth = std::clamp(pulseDepth, 0.0, 1.0);
+    pulseSpeed = std::clamp(pulseSpeed, 0.0, 1.0);
+    if (colorMode != ColorMode::Single && colorMode != ColorMode::Multicolor) {
+        colorMode = ColorMode::Single;
+    }
+    const int sync = static_cast<int>(pulseSync);
+    if (sync < 0 || sync > 2) {
+        pulseSync = PulseSync::Random;
+    }
+    if (motion != Motion::Fall && motion != Motion::Hover) {
+        motion = Motion::Fall;
+    }
     const int mode = static_cast<int>(accumulateMode);
     if (mode < 0 || mode > 3) {
         accumulateMode = AccumulateMode::AllWindows;
@@ -84,6 +119,14 @@ void Settings::load(const SettingsStore &g)
     maxGroundHeight = g.value(QStringLiteral("MaxGroundHeight"), d.maxGroundHeight).toDouble();
     meltRate = g.value(QStringLiteral("MeltRate"), d.meltRate).toDouble();
     shakeSensitivity = g.value(QStringLiteral("ShakeSensitivity"), d.shakeSensitivity).toDouble();
+    colorMode = static_cast<ColorMode>(g.value(QStringLiteral("ColorMode"), static_cast<int>(d.colorMode)).toInt());
+    flakeColor = parseColor(g.value(QStringLiteral("FlakeColor"), colorName(d.flakeColor)).toString(), d.flakeColor);
+    brightness = g.value(QStringLiteral("Brightness"), d.brightness).toDouble();
+    glow = g.value(QStringLiteral("Glow"), d.glow).toDouble();
+    pulseDepth = g.value(QStringLiteral("PulseDepth"), d.pulseDepth).toDouble();
+    pulseSpeed = g.value(QStringLiteral("PulseSpeed"), d.pulseSpeed).toDouble();
+    pulseSync = static_cast<PulseSync>(g.value(QStringLiteral("PulseSync"), static_cast<int>(d.pulseSync)).toInt());
+    motion = static_cast<Motion>(g.value(QStringLiteral("Motion"), static_cast<int>(d.motion)).toInt());
     layer = static_cast<SnowLayer>(g.value(QStringLiteral("Layer"), static_cast<int>(d.layer)).toInt());
     hideOverFullscreen = g.value(QStringLiteral("HideOverFullscreen"), d.hideOverFullscreen).toBool();
     checkUpdates = g.value(QStringLiteral("CheckUpdates"), d.checkUpdates).toBool();
@@ -109,6 +152,14 @@ void Settings::save(SettingsStore &g) const
     g.setValue(QStringLiteral("MaxGroundHeight"), maxGroundHeight);
     g.setValue(QStringLiteral("MeltRate"), meltRate);
     g.setValue(QStringLiteral("ShakeSensitivity"), shakeSensitivity);
+    g.setValue(QStringLiteral("ColorMode"), static_cast<int>(colorMode));
+    g.setValue(QStringLiteral("FlakeColor"), colorName(flakeColor));
+    g.setValue(QStringLiteral("Brightness"), brightness);
+    g.setValue(QStringLiteral("Glow"), glow);
+    g.setValue(QStringLiteral("PulseDepth"), pulseDepth);
+    g.setValue(QStringLiteral("PulseSpeed"), pulseSpeed);
+    g.setValue(QStringLiteral("PulseSync"), static_cast<int>(pulseSync));
+    g.setValue(QStringLiteral("Motion"), static_cast<int>(motion));
     g.setValue(QStringLiteral("Layer"), static_cast<int>(layer));
     g.setValue(QStringLiteral("HideOverFullscreen"), hideOverFullscreen);
     g.setValue(QStringLiteral("CheckUpdates"), checkUpdates);

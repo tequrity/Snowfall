@@ -13,6 +13,8 @@ chmod 700 "$RUNTIME"
 export HOME="$WORK/home" XDG_CONFIG_HOME="$WORK/config" XDG_RUNTIME_DIR="$RUNTIME"
 export NO_AT_BRIDGE=1 QT_ACCESSIBILITY=0 LIBGL_ALWAYS_SOFTWARE=1 SNOWFALL_UPDATE_URL=http://127.0.0.1:9/none
 printf '[General]\nCheckUpdates=false\n' > "$XDG_CONFIG_HOME/snowfallrc" # default snow
+# SNOWFALL_PERF_LOOK=fireflies: the heaviest look instead (full glow: a halo pass over every flake, flying, twinkling).
+[[ ${SNOWFALL_PERF_LOOK:-} == fireflies ]] && printf 'Glow=1\nBrightness=1.3\nFlakeColor=#C6FF3D\nPulseDepth=0.9\nPulseSpeed=0.25\nMotion=1\n' >> "$XDG_CONFIG_HOME/snowfallrc"
 unset DISPLAY WAYLAND_DISPLAY
 
 wait_for() { local t=$1; shift; for _ in $(seq $((t * 5))); do "$@" >/dev/null 2>&1 && return 0; sleep 0.2; done; return 1; }

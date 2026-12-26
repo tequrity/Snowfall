@@ -46,6 +46,15 @@ else
   echo "FAIL: тестове вікно на робочому столі не дочекалось снігу"; fails=$((fails + 1))
 fi
 phase cli
+phase fireflies
+winvm_screenshot "$SHOTS/fireflies.png"
+if [[ -f $SHOTS/fireflies.png ]]; then
+  n=$(python3 "$ROOT/tests/nested/colour.py" "$SHOTS/fireflies.png" firefly)
+  if ((n > 20)); then echo "ok: на знімку жовто-зелені світлячки ($n px)"; else echo "FAIL: на знімку немає світлячків ($n px)"; fails=$((fails + 1)); fi
+else
+  echo "FAIL: немає знімка світлячків"; fails=$((fails + 1))
+fi
+phase fireflies-result
 phase downgrade
 phase uninstall
 phase portable

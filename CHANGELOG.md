@@ -2,6 +2,20 @@
 
 All notable changes to Snowfall. Versions follow [semver](https://semver.org/).
 
+## [1.6.0] — 2026-12-26
+
+- **Snow effects.** A new *Effects* group in the settings window:
+  - **Colour:** white as before, a colour from the palette, a colour of your own, or several colours like a garland.
+    Drifts on windows and the panel take the colour of the snow.
+  - **Brightness** and **Glow:** flakes can shine and cast a soft light that lights up the windows below them.
+  - **Twinkling:** *Twinkle strength* sets how far the flakes fade, *Twinkle speed* how fast (all the way to the right
+    is steady light), and *How they twinkle* — each flake on its own, in a wave across the screen, or all together.
+  - **Motion:** *Flies around like fireflies* — the lights wander through the air and never settle on windows; snow
+    that already lies there melts as usual.
+  - **Style:** ready-made *Snow*, *Fireflies* and *Garland*; changing anything makes it *Custom*.
+- Nothing changes unless you choose an effect: the defaults are the same white snow as before, on every desktop and
+  on Windows.
+
 ## [1.5.1] — 2026-12-26
 
 - Fixed: the panel widget's **About** page and the effect's entry in **Desktop Effects** said *License: Proprietary*;

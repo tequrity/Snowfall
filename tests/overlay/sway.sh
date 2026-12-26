@@ -66,6 +66,7 @@ if grim -o HEADLESS-2 "$WORK/sway-hidpi.png" 2>/dev/null; then
 else
   fail "grim could not capture HEADLESS-2"
 fi
+effects_check "grim -o HEADLESS-1" 0 0 580 760
 "$SF" off 2>/dev/null; sleep 0.8
 "$SF" status >/dev/null; [[ $? == 1 ]] && ok "off: status says off" || fail "status after off"
 

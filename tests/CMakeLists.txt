@@ -10,6 +10,7 @@ snowfall_test(test_wind)
 snowfall_test(test_shake)
 snowfall_test(test_settings)
 snowfall_test(test_simulation)
+snowfall_test(test_look)
 
 # The Windows desktop rules are pure logic: tested on every OS.
 if(WIN32)

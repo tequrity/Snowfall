@@ -19,6 +19,9 @@
 #include <QSlider>
 #include <QTest>
 #include <QTextBrowser>
+#include <QToolButton>
+
+#include "look.h"
 
 using namespace Snowfall;
 
@@ -83,10 +86,74 @@ private Q_SLOTS:
     void changingTheModeIsSaved()
     {
         SettingsWindow w;
-        auto combos = w.findChildren<QComboBox *>();
-        QComboBox *mode = combos.first();
+        auto *mode = w.findChild<QComboBox *>(QStringLiteral("accumulateMode"));
+        QVERIFY(mode);
         mode->setCurrentIndex(mode->findData(int(AccumulateMode::InactiveOnly)));
         QTRY_COMPARE_WITH_TIMEOUT(stored().accumulateMode, AccumulateMode::InactiveOnly, 2000);
+    }
+    void firefliesStyleSetsTheEffects()
+    {
+        SettingsWindow w;
+        auto *style = w.findChild<QComboBox *>(QStringLiteral("style"));
+        QVERIFY(style);
+        QCOMPARE(style->currentData().toInt(), int(Look::Style::Snow));
+        style->setCurrentIndex(style->findData(int(Look::Style::Fireflies)));
+        Settings want;
+        Look::applyStyle(want, Look::Style::Fireflies);
+        QCOMPARE(w.settings().motion, Motion::Hover);
+        QCOMPARE(w.settings().flakeColor, want.flakeColor);
+        QCOMPARE(w.findChild<QComboBox *>(QStringLiteral("motion"))->currentData().toInt(), int(Motion::Hover));
+        QTRY_COMPARE_WITH_TIMEOUT(stored().motion, Motion::Hover, 2000);
+        QCOMPARE(stored().glow, want.glow);
+    }
+    void changingAnEffectMakesTheStyleCustom()
+    {
+        SettingsWindow w;
+        auto *style = w.findChild<QComboBox *>(QStringLiteral("style"));
+        style->setCurrentIndex(style->findData(int(Look::Style::Garland)));
+        auto *sync = w.findChild<QComboBox *>(QStringLiteral("pulseSync"));
+        sync->setCurrentIndex(sync->findData(int(PulseSync::Together)));
+        QCOMPARE(style->currentData().toInt(), int(Look::Style::Custom));
+        QTRY_COMPARE_WITH_TIMEOUT(stored().pulseSync, PulseSync::Together, 2000);
+        QCOMPARE(stored().colorMode, ColorMode::Multicolor); // the rest of the garland stays
+    }
+    void paletteSwatchSetsTheColour()
+    {
+        SettingsWindow w;
+        w.show();
+        auto *pink = w.findChild<QToolButton *>(QStringLiteral("swatch-FF8CC6"));
+        QVERIFY(pink);
+        pink->click();
+        QVERIFY(pink->isChecked());
+        QVERIFY(!w.findChild<QToolButton *>(QStringLiteral("swatch-FFFFFF"))->isChecked());
+        QTRY_COMPARE_WITH_TIMEOUT(stored().flakeColor, 0xFF8CC6u, 2000);
+        w.findChild<QToolButton *>(QStringLiteral("swatch-multicolor"))->click();
+        QTRY_COMPARE_WITH_TIMEOUT(stored().colorMode, ColorMode::Multicolor, 2000);
+        QVERIFY(!pink->isChecked());
+    }
+    void colourOutsideThePaletteShowsAsCustom()
+    {
+        SettingsWindow w;
+        Settings s;
+        s.flakeColor = 0x123456;
+        w.setSettings(s);
+        QVERIFY(w.findChild<QToolButton *>(QStringLiteral("swatch-custom"))->isChecked());
+        for (QToolButton *b : w.findChildren<QToolButton *>()) {
+            if (b->objectName().startsWith(QStringLiteral("swatch-")) && b->objectName() != QStringLiteral("swatch-custom")) {
+                QVERIFY2(!b->isChecked(), qPrintable(b->objectName()));
+            }
+        }
+    }
+    void twinkleRowsAreOffWithoutTwinkling()
+    {
+        SettingsWindow w;
+        auto *speed = w.findChild<QWidget *>(QStringLiteral("pulseSpeed"));
+        auto *sync = w.findChild<QComboBox *>(QStringLiteral("pulseSync"));
+        QVERIFY(!speed->isEnabled() && !sync->isEnabled()); // default: no twinkling
+        Settings s;
+        s.pulseDepth = 0.5;
+        w.setSettings(s);
+        QVERIFY(speed->isEnabled() && sync->isEnabled());
     }
     void resetRestoresDefaultsButKeepsTheme()
     {
@@ -156,7 +223,7 @@ private Q_SLOTS:
         QVERIFY(QTest::qWaitForWindowExposed(&w));
         const auto combos = w.findChildren<QComboBox *>();
         const auto layer = std::find_if(combos.begin(), combos.end(), [](QComboBox *c) {
-            return c->findData(int(SnowLayer::BehindWindows)) >= 0 && c->count() == 2;
+            return c->objectName() == QLatin1String("layer");
         });
         QVERIFY(layer != combos.end());
         QVERIFY(!(*layer)->isVisible());
@@ -185,7 +252,7 @@ private Q_SLOTS:
         QVERIFY(QTest::qWaitForWindowExposed(&w));
         const auto combos = w.findChildren<QComboBox *>();
         const auto layer = std::find_if(combos.begin(), combos.end(), [](QComboBox *c) {
-            return c->findData(int(SnowLayer::BehindWindows)) >= 0 && c->count() == 2;
+            return c->objectName() == QLatin1String("layer");
         });
         QVERIFY(layer != combos.end());
         QVERIFY(!(*layer)->isVisible());

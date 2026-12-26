@@ -9,7 +9,7 @@
 
 ![Linux](https://img.shields.io/badge/Linux-Plasma_·_GNOME_·_Xfce_·_Sway_·_Hyprland_·_…-1d99f3?logo=linux&logoColor=white)
 ![Windows](https://img.shields.io/badge/Windows-10_·_11-0078d4)
-![Version](https://img.shields.io/badge/version-1.5.1-4c8)
+![Version](https://img.shields.io/badge/version-1.6.0-4c8)
 ![Packages](https://img.shields.io/badge/packages-.deb_·_.rpm_·_Arch_·_AppImage_·_setup.exe_·_zip-777)
 ![Languages](https://img.shields.io/badge/languages-English_·_Ukrainian-777)
 [![CI](https://github.com/tequrity/Snowfall/actions/workflows/ci.yml/badge.svg)](https://github.com/tequrity/Snowfall/actions/workflows/ci.yml)
@@ -18,11 +18,14 @@
 
 ![Drifts on windows](docs/guides/img/drifts.png)
 
+![Fireflies](docs/guides/img/fireflies.png)
+
 ## What it does
 
 | | |
 |---|---|
 | ❄ **Falls like real snow** | three depth layers, swaying flakes, smooth gusty wind, drawn at your monitor's refresh rate |
+| ✨ **Colours, glow, fireflies** | any colour or a multicoloured garland; flakes can glow and light up what is below them, twinkle each on its own, in a wave or all together, or turn into fireflies that fly around and never settle |
 | 🏔 **Piles up** | drifts grow on window tops (all / only inactive / only the active window) and on the panel or taskbar |
 | 🫨 **Shake it off** | jerk or shake a window by its title bar and the snow flies off with the window's momentum; a calm drag carries it along |
 | 🌡 **Never buries you** | max drift height, melting, *Shake all* / *Clear all snow* buttons, hidden over fullscreen games and videos |
@@ -64,10 +67,10 @@ The AppImage needs glibc 2.39 or newer (2024 and later distributions).
 
 | System | Command |
 |---|---|
-| Debian, Ubuntu | `sudo apt install ./snowfall_1.5.1_amd64.deb` |
-| Fedora | `sudo dnf install ./snowfall-1.5.1-1.fc45.x86_64.rpm` |
-| openSUSE Tumbleweed | `sudo zypper install --allow-unsigned-rpm ./snowfall-1.5.1-1.tw.x86_64.rpm` |
-| Arch Linux | `sudo pacman -U ./snowfall-1.5.1-1-x86_64.pkg.tar.zst` |
+| Debian, Ubuntu | `sudo apt install ./snowfall_1.6.0_amd64.deb` |
+| Fedora | `sudo dnf install ./snowfall-1.6.0-1.fc45.x86_64.rpm` |
+| openSUSE Tumbleweed | `sudo zypper install --allow-unsigned-rpm ./snowfall-1.6.0-1.tw.x86_64.rpm` |
+| Arch Linux | `sudo pacman -U ./snowfall-1.6.0-1-x86_64.pkg.tar.zst` |
 
 Then:
 
@@ -82,8 +85,8 @@ settings window so the snow comes back after you log in.
 ### Portable (AppImage) — no root
 
 ```bash
-chmod +x Snowfall-1.5.1-x86_64.AppImage
-./Snowfall-1.5.1-x86_64.AppImage install-user
+chmod +x Snowfall-1.6.0-x86_64.AppImage
+./Snowfall-1.6.0-x86_64.AppImage install-user
 ```
 
 It lists exactly what will be created in your home folder and asks for confirmation. Remove it later with
@@ -93,7 +96,7 @@ It lists exactly what will be created in your home folder and asks for confirmat
 
 ### Installer — recommended
 
-1. Run `Snowfall-1.5.1-windows-setup.exe`. It installs for your user only, no administrator password is needed.
+1. Run `Snowfall-1.6.0-windows-setup.exe`. It installs for your user only, no administrator password is needed.
 2. Windows SmartScreen may say *Windows protected your PC*, because the installer is not signed yet
    (see the [code signing policy](CODE_SIGNING.md)): click **More info** → **Run anyway**.
 3. Keep the ticks you want: *Start Snowfall with Windows*, *The snowfall command in the terminal*.
@@ -104,8 +107,8 @@ you are asked whether to delete the settings too.
 
 ### Portable (zip) — nothing is installed
 
-1. Unpack `Snowfall-1.5.1-windows-portable.zip` anywhere, for example onto a USB stick.
-2. Run `snowfall.exe` in the `Snowfall-1.5.1` folder.
+1. Unpack `Snowfall-1.6.0-windows-portable.zip` anywhere, for example onto a USB stick.
+2. Run `snowfall.exe` in the `Snowfall-1.6.0` folder.
 
 Settings are kept next to the program in `data\snowfall.ini`. To update, replace the folder's files and keep
 `data\`.

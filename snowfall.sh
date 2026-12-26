@@ -540,12 +540,14 @@ cmd_test_release() {
   step hygiene hygiene
   step translations translations
   step unit cmd_test
+  step nested cmd_test --nested
   step soak cmd_test soak
   step overlay overlay_all
   step sources sources_all
   step updates cmd_test updates
   step perf-cpu cmd_test perf cpu
   step perf-gpu cmd_test perf gpu
+  step perf-gpu-fireflies env SNOWFALL_PERF_LOOK=fireflies "$ROOT/tests/perf/overlay-gpu.sh" gpu
   step build cmd_build all
   step no-test-build no_test_build
   step packages cmd_test packages
@@ -587,6 +589,8 @@ cmd_test() {
     "$ROOT/tests/nested/smoke.sh" "$BUILD" "$BUILD/smoke"
     say "Оновлення ефекту без перелогіну (вкладений KWin)"
     "$ROOT/tests/nested/hot-reload.sh" "$BUILD" "$BUILD/hot-reload"
+    say "Колір, світіння і світлячки в ефекті (вкладений KWin)"
+    "$ROOT/tests/nested/effects.sh" "$BUILD" "$BUILD/effects"
   fi
 }
 
@@ -614,6 +618,9 @@ cmd_screenshots() {
   "$ROOT/tests/nested/smoke.sh" "$BUILD" "$BUILD/smoke"
   cp "$BUILD/smoke/accumulated.png" "$ROOT/docs/guides/img/drifts.png"
   cp "$BUILD/smoke/shaken.png" "$ROOT/docs/guides/img/shaken.png"
+  say "Скрін світлячків (вкладений KWin у вікні)"
+  "$ROOT/tests/nested/effects.sh" "$BUILD" "$BUILD/effects"
+  cp "$BUILD/effects/fireflies.png" "$ROOT/docs/guides/img/fireflies.png"
   say "Готово: docs/guides/img/"
 }
 

@@ -1,5 +1,7 @@
 #include "simulation.h"
 
+#include "look.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -19,11 +21,13 @@ constexpr Layer Layers[3] = {
 };
 constexpr double Gravity = 900.0;  // px/s^2 for loose snow
 constexpr double EdgeMargin = 40.0; // flakes spawn / wrap slightly outside the screens
+constexpr double HoverMargin = 12.0; // fireflies keep this far from the top of the screen and from the ground
 } // namespace
 
 Simulation::Simulation(unsigned seed)
     : m_wind(seed ^ 0x9e3779b9u)
     , m_rng(seed)
+    , m_lookRng(seed ^ 0x51f15eedu)
 {
     configure(m_settings);
 }
@@ -31,7 +35,7 @@ Simulation::Simulation(unsigned seed)
 void Simulation::configure(const Settings &settings)
 {
     const bool poolChanged = settings.density != m_settings.density || settings.flakeSize != m_settings.flakeSize
-        || settings.fallSpeed != m_settings.fallSpeed || m_flakes.empty();
+        || settings.fallSpeed != m_settings.fallSpeed || settings.motion != m_settings.motion || m_flakes.empty();
     m_settings = settings;
     m_settings.sanitize();
     m_wind.configure(m_settings.windStrength, m_settings.windGustiness, m_settings.windDirection);
@@ -146,7 +150,16 @@ Flake Simulation::makeFlake(int screen, bool anywhere)
         const Rect &g = m_screens[screen].geometry;
         f.x = g.x - EdgeMargin + u(m_rng) * (g.w + 2 * EdgeMargin);
         f.y = anywhere ? g.y + (u(m_rng) * 2.0 - 1.0) * g.h : g.y - 10 - 50 * u(m_rng);
+        if (m_settings.motion == Motion::Hover) {
+            // Fireflies live in the air of their screen from the start.
+            f.x = g.x + u(m_lookRng) * g.w;
+            f.y = g.y + HoverMargin + u(m_lookRng) * std::max(1.0, m_screens[screen].groundY - g.y - 2 * HoverMargin);
+        }
     }
+    std::uniform_int_distribution<int> tint(0, int(Look::Palette.size()) - 1);
+    f.tint = static_cast<std::uint8_t>(tint(m_lookRng));
+    f.pulsePhase = static_cast<float>(u(m_lookRng));
+    f.pulseRate = static_cast<float>(u(m_lookRng));
     return f;
 }
 
@@ -457,6 +470,10 @@ void Simulation::step(double dt)
         const double prevBottom = f.y + f.r * 0.5;
         const double depth = Layers[f.layer].speed / 110.0;
         const double sway = f.swayAmp * f.swayFreq * std::cos(m_time * f.swayFreq + f.phase);
+        if (!f.loose && m_settings.motion == Motion::Hover) {
+            hover(f, dt, wind * depth);
+            continue; // fireflies never land and never leave
+        }
         if (f.loose) {
             // Thrown snow: gravity until it reaches terminal speed, horizontal speed relaxes to the wind.
             f.vy = std::min(f.terminalVy, f.vy + Gravity * dt);
@@ -539,6 +556,41 @@ void Simulation::step(double dt)
             m_budget.removed += sp.height * Drift::ColumnWidth;
         }
         meltDrift(m_ground[s], dt, melt);
+    }
+}
+
+void Simulation::hover(Flake &f, double dt, double wind)
+{
+    // A slow, looping, random-looking flight: two incommensurate sines per axis with the flake's own phase and tempo.
+    const double speed = 22.0 * m_settings.fallSpeed * (0.6 + 0.8 * f.swayFreq / 1.3);
+    const double t = m_time * (0.35 + 0.4 * f.swayFreq);
+    const double vx = std::sin(t + f.phase) + 0.6 * std::sin(2.3 * t + 1.7 * f.phase);
+    const double vy = std::cos(0.8 * t + 2.3 * f.phase) + 0.6 * std::sin(1.9 * t + 0.6 * f.phase);
+    f.x += (vx * speed + wind * 0.25) * dt;
+    f.y += vy * speed * 0.7 * dt;
+    f.vy = 0;
+
+    const double width = m_unionRight - m_unionLeft;
+    if (width > 0) {
+        if (f.x < m_unionLeft - EdgeMargin) {
+            f.x += width + EdgeMargin * 2;
+        } else if (f.x > m_unionRight + EdgeMargin) {
+            f.x -= width + EdgeMargin * 2;
+        }
+    }
+    // The screen it flies over now is its home (the wind carries fireflies across monitors). Stacked monitors share
+    // x, so the current home wins while it still covers x.
+    const bool stays = f.home >= 0 && f.home < static_cast<int>(m_screens.size()) && m_screens[f.home].geometry.containsX(f.x);
+    for (int s = 0; !stays && s < static_cast<int>(m_screens.size()); ++s) {
+        if (!m_screens[s].hidden && m_screens[s].geometry.containsX(f.x)) {
+            f.home = s;
+            break;
+        }
+    }
+    if (f.home >= 0 && f.home < static_cast<int>(m_screens.size())) {
+        const ScreenInfo &sc = m_screens[f.home];
+        const double top = sc.geometry.y + HoverMargin, bottom = sc.groundY - HoverMargin;
+        f.y = std::clamp(f.y, top, std::max(top, bottom));
     }
 }
 

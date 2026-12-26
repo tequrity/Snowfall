@@ -26,6 +26,22 @@ enum class Theme {
     Dark = 2,
 };
 
+enum class ColorMode {
+    Single = 0,     // every flake has flakeColor
+    Multicolor = 1, // each flake picks a random colour from Look::Palette (a garland)
+};
+
+enum class PulseSync {
+    Random = 0,   // every flake pulses on its own, in random order
+    Wave = 1,     // a slow wave runs across the screen
+    Together = 2, // all flakes pulse at once
+};
+
+enum class Motion {
+    Fall = 0,  // snow: falls, lands, builds drifts
+    Hover = 1, // fireflies: wander in the air and never land
+};
+
 // English unless the person chooses Ukrainian (the system language is deliberately not followed).
 enum class Language {
     English = 1,
@@ -51,6 +67,15 @@ struct Settings {
     double maxGroundHeight = 18.0; // px
     double meltRate = 2.0;       // px per minute
     double shakeSensitivity = 0.5; // 0..1, higher = snow falls off easier
+    // Effects (the defaults are plain white snow, exactly as before 1.6)
+    ColorMode colorMode = ColorMode::Single;
+    unsigned flakeColor = 0xFFFFFF; // 0xRRGGBB
+    double brightness = 1.0;  // 0.3..2
+    double glow = 0.0;        // 0..1: size and strength of the halo around each flake
+    double pulseDepth = 0.0;  // 0..1: how far the brightness swings (0 = steady)
+    double pulseSpeed = 0.3;  // 0..1: slow .. fast; 1 = steady light
+    PulseSync pulseSync = PulseSync::Random;
+    Motion motion = Motion::Fall;
     // Look
     SnowLayer layer = SnowLayer::AboveWindows;
     bool hideOverFullscreen = true;
@@ -88,6 +113,9 @@ inline bool collectsSnow(AccumulateMode mode, bool isActiveWindow)
     }
     return false;
 }
+
+/// "#RRGGBB" for a 0xRRGGBB colour (how it is stored in the config file).
+QString colorName(unsigned rgb);
 
 /// Name of the config file in ~/.config.
 QString configFileName();

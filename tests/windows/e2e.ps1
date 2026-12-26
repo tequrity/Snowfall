@@ -107,6 +107,27 @@ switch ($Phase) {
         $r = Snow 'help'; Check (($r -join "`n") -like '*snowfall.ini*') 'help показує, де налаштування'
         Check ((Get-Content $ini -Raw) -match 'Enabled=true') 'вмикання запам''ятовується'
     }
+    'fireflies' {
+        # The fireflies style: yellow-green glowing lights that fly and never land (the host screenshots them).
+        Copy-Item $ini "$e2e\snowfall.ini.before-fireflies" -Force
+        $fx = "Density=150`r`nFlakeSize=1.6`r`nFlakeColor=#C6FF3D`r`nBrightness=1.3`r`nGlow=0.7`r`nPulseDepth=0.4`r`nPulseSpeed=0.25`r`nMotion=1"
+        $text = (Get-Content $ini -Raw) -replace '(?m)^(Density|FlakeSize|FlakeColor|Brightness|Glow|PulseDepth|PulseSpeed|Motion)=.*\r?\n?', ''
+        [IO.File]::WriteAllText($ini, ($text.TrimEnd() -replace '(?m)^\[General\]', "[General]`r`n$fx") + "`r`n")
+        $r = Snow 'restart'; Check ($r[-1] -eq 0) 'snowfall restart зі світлячками'
+        Start-Sleep 3
+        $s = (Snow 'stats') | Select-Object -SkipLast 1 | Out-String | ConvertFrom-Json
+        Set-Content "$e2e\fireflies-ground.txt" ($s.groundVolume + $s.driftVolume)
+        Start-Sleep 6
+    }
+    'fireflies-result' {
+        $s = (Snow 'stats') | Select-Object -SkipLast 1 | Out-String | ConvertFrom-Json
+        $before = [double](Get-Content "$e2e\fireflies-ground.txt")
+        $now = $s.groundVolume + $s.driftVolume
+        Check ($s.flakes -gt 50) "світлячки в повітрі ($($s.flakes))"
+        Check ($now -le $before + 150) ("світлячки ніде не сідають (сніг на землі й вікнах {0:N0} → {1:N0})" -f $before, $now)
+        Copy-Item "$e2e\snowfall.ini.before-fireflies" $ini -Force
+        $r = Snow 'restart'; Check ($r[-1] -eq 0) 'snowfall restart зі звичайним снігом'
+    }
     'downgrade' {
         $r = Interactive "$out\Snowfall-1.0.0-windows-setup.exe" '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
         Check ($r -ne 0) "стара версія поверх нової не ставиться (код $r)"
