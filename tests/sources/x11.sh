@@ -10,7 +10,17 @@ run_wm() { # run_wm NAME DISPLAY wm-command...
     wait_for 10 xdpyinfo || { fail "$name: Xvfb did not start"; return; }
     "$@" >"$XDG_RUNTIME_DIR/$name.log" 2>&1 &
     wm=$!
-    wait_for 10 sh -c 'xprop -root _NET_SUPPORTING_WM_CHECK | grep -q "window id"' || { fail "$name: no EWMH WM"; kill $xvfb; return; }
+    # The window manager is test scaffolding, not what is tested: if it quits while starting (seen once in many
+    # runs, xfwm4 racing the fresh X server), start it once more, keeping its first log for the record.
+    if ! wait_for 15 sh -c 'xprop -root _NET_SUPPORTING_WM_CHECK | grep -q "window id"' && ! kill -0 $wm 2>/dev/null; then
+        echo "note: $name quit while starting, starting it again:"; sed 's/^/    | /' "$XDG_RUNTIME_DIR/$name.log" | tail -20
+        "$@" >"$XDG_RUNTIME_DIR/$name.log" 2>&1 &
+        wm=$!
+    fi
+    wait_for 30 sh -c 'xprop -root _NET_SUPPORTING_WM_CHECK | grep -q "window id"' || {
+        fail "$name: no EWMH WM ($(kill -0 $wm 2>/dev/null && echo 'still starting' || echo 'exited'))"
+        sed 's/^/    | /' "$XDG_RUNTIME_DIR/$name.log" | tail -20
+        kill $xvfb; return; }
     xterm -T one -geometry 80x20+100+100 -e sleep 600 &
     wait_for 10 xdotool search --name '^one$'
     xterm -T two -geometry 60x15+400+300 -e sleep 600 &
