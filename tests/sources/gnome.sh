@@ -26,10 +26,15 @@ if ! wait_for 40 dbus-send --session --print-reply --dest=org.tequrity.snowfall.
     kill $shell 2>/dev/null; finish
 fi
 ok "$gnome_version headless, extension exported"
+# Each window is opened only once the shell lists the previous one: fixed pauses let a slow first window map after
+# the second one on a busy machine, which swapped the stacking order the checks below expect.
+listed() { dbus-send --session --print-reply --dest=org.tequrity.snowfall.Gnome /org/tequrity/snowfall/Gnome \
+        org.tequrity.snowfall.Gnome.GetWindows 2>/dev/null | grep -q "\"caption\": *\"$1\""; }
 WAYLAND_DISPLAY=wayland-snow foot --app-id one --title one sleep 600 >/dev/null 2>&1 &
-sleep 1.5
+wait_for 20 listed one || fail "window one did not appear"
 WAYLAND_DISPLAY=wayland-snow foot --app-id two --title two sleep 600 >/dev/null 2>&1 &
-sleep 2
+wait_for 20 listed two || fail "window two did not appear"
+sleep 1 # let the shell settle the focus on the new window
 out=$XDG_RUNTIME_DIR/out.json
 # A third window after the first picture: it must arrive through the WindowsChanged signal.
 third="WAYLAND_DISPLAY=wayland-snow foot --app-id three --title three sleep 600 >/dev/null 2>&1 &"

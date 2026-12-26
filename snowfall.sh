@@ -497,7 +497,14 @@ cmd_test_release() {
     local name=$1; shift
     if [[ " ${SNOWFALL_RELEASE_SKIP:-} " == *" $name "* ]]; then skipped+=("$name"); return; fi
     say "[release] $name"
-    if ("$@"); then say "[release] $name: OK"; else failed+=("$name"); printf '\033[1;31m[release] %s: FAILED\033[0m\n' "$name" >&2; fi
+    # Not `if ("$@")`: inside a condition bash ignores `set -e`, so only the step's last command would count (a
+    # failed test in the middle of a step went unnoticed). The subshell runs with errexit on, outside a condition.
+    local rc=0
+    set +e
+    (set -e; "$@")
+    rc=$?
+    set -e
+    if ((rc == 0)); then say "[release] $name: OK"; else failed+=("$name"); printf '\033[1;31m[release] %s: FAILED\033[0m\n' "$name" >&2; fi
   }
   hygiene() {
     local bad

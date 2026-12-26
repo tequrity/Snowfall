@@ -7,8 +7,12 @@ BUILD=$(realpath "$1"); WORK=$2; shift 2
 MODE=nested
 if [[ ${1:-} == --virtual ]]; then MODE=virtual; shift; fi
 [[ ${1:-} == -- ]] && shift
-mkdir -p "$WORK/config" "$WORK/runtime"
-chmod 700 "$WORK/runtime"
+mkdir -p "$WORK/config"
+# The runtime dir holds the Wayland socket, whose path must stay under 108 bytes: a deep work dir would make KWin
+# fail to start ("socket path exceeds 108 bytes"). So it lives in a short temp dir, linked from the work dir.
+RT=$(mktemp -d "${TMPDIR:-/tmp}/sf-nest.XXXXXX")
+chmod 700 "$RT"
+ln -sfn "$RT" "$WORK/runtime"
 [[ -f "$WORK/config/kwinrc" ]] || cat > "$WORK/config/kwinrc" <<CFG
 [Plugins]
 snowfallEnabled=true
@@ -23,7 +27,7 @@ CFG
 HOST_RUNTIME=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
 HOST_WAYLAND=${WAYLAND_DISPLAY:-wayland-0}
 [[ $HOST_WAYLAND == /* ]] || HOST_WAYLAND="$HOST_RUNTIME/$HOST_WAYLAND"
-export XDG_RUNTIME_DIR="$(realpath "$WORK/runtime")"
+export XDG_RUNTIME_DIR="$RT"
 export WAYLAND_DISPLAY="$HOST_WAYLAND"
 unset DISPLAY XAUTHORITY SESSION_MANAGER
 export NO_AT_BRIDGE=1 QT_LINUX_ACCESSIBILITY_ALWAYS_ON=0 QT_ACCESSIBILITY=0
@@ -50,5 +54,7 @@ exec dbus-run-session -- bash -c '
     [[ $p == $$ || $p == $PPID ]] && continue
     { tr "\\0" "\\n" < /proc/$p/environ; } 2>/dev/null | grep -qx "XDG_CONFIG_HOME='"$WORK"'/config" && kill $p 2>/dev/null
   done
+  # Remove the short-lived runtime dir (only ever the mktemp one made above).
+  case $XDG_RUNTIME_DIR in */sf-nest.??????) rm -rf -- "$XDG_RUNTIME_DIR" ;; esac
   exit $rc
 ' bash "${ARGS[@]}"
